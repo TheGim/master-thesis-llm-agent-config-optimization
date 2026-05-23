@@ -1,0 +1,197 @@
+{
+  "meta": {
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-23T22:11:50.244967Z",
+    "source_run_id": "8ea9cfb4-c21f-45c5-9ebc-b66d43ac8ea8"
+  },
+  "deployment": {
+    "tool_type": "service",
+    "mode": "docker-compose",
+    "rationale": "Nginx is a long-running web server. Docker is available, so Compose provides isolated, reproducible deployment and avoids apt/package conflicts; it also lets you remap busy host ports 80/443.",
+    "prerequisites": [
+      "docker (engine)",
+      "docker-compose-plugin"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "workers": "auto",
+      "affinity": ""
+    },
+    "memory": {
+      "cache_mb": 1024,
+      "limits": "2g"
+    },
+    "network": {
+      "ports": [
+        9080,
+        8443
+      ],
+      "backlog": 16384,
+      "keepalive": 30
+    },
+    "storage": {
+      "fs": "ext4",
+      "mount_opts": [
+        "noatime",
+        "nodiratime",
+        "lazytime"
+      ],
+      "logs_path": "/var/log/nginx"
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "keepalive",
+        "proposed": 1,
+        "reason": "High-performance profile benefits from connection reuse; aligns with planned keepalive_timeout ~30s to cut handshake overhead under load."
+      },
+      {
+        "name": "tls",
+        "proposed": 1,
+        "reason": "TLS needed for 8443; CPU supports AES-NI (aes flag) for fast AES-GCM, minimizing crypto overhead."
+      },
+      {
+        "name": "ecdsaCertificate",
+        "proposed": 1,
+        "reason": "ECDSA certs reduce handshake CPU and latency on modern clients, improving TLS throughput."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "processCount",
+        "proposed": 8,
+        "reason": "12 logical CPUs available; use high parallelism while respecting model cap (max 8) for worker processes."
+      },
+      {
+        "name": "sendfile",
+        "proposed": 1,
+        "reason": "Improves static file throughput on ext4 with noatime/nodiratime/lazytime."
+      },
+      {
+        "name": "tcpNoPush",
+        "proposed": 1,
+        "reason": "With sendfile, coalesces packets to reduce overhead on large responses."
+      },
+      {
+        "name": "tcpNoDelay",
+        "proposed": 1,
+        "reason": "Cuts latency on keepalive connections for small/interactive responses."
+      },
+      {
+        "name": "serverCache",
+        "proposed": 1,
+        "reason": "Leverage ~1 GiB cache budget to reduce upstream hits and improve hit-ratio latency."
+      },
+      {
+        "name": "compression",
+        "proposed": 0,
+        "reason": "Prioritize throughput and CPU headroom under high load; avoid extra CPU cycles for HTTP compression."
+      },
+      {
+        "name": "noCompression",
+        "proposed": 1,
+        "reason": "Explicitly disable HTTP compression to save CPU cycles and maximize RPS."
+      },
+      {
+        "name": "aesTls",
+        "proposed": 1,
+        "reason": "Prefer AES-GCM ciphers; CPU has AES-NI (aes) for hardware-accelerated TLS."
+      },
+      {
+        "name": "basicAuth",
+        "proposed": 0,
+        "reason": "Avoids per-request auth overhead; not needed for performance-oriented baseline."
+      },
+      {
+        "name": "multiAccept",
+        "proposed": 1,
+        "reason": "Works well with a large listen backlog (16384) to handle connection bursts."
+      },
+      {
+        "name": "tlsMoreBits",
+        "proposed": 0,
+        "reason": "Do not force higher-than-necessary key sizes/ciphers to keep handshake and bulk crypto fast."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "nginx",
+    "caps": [],
+    "tls": {
+      "enable": true,
+      "http2": true
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/nginx/access.log",
+      "error_log": "/var/log/nginx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": true,
+      "endpoint": "http://127.0.0.1:9113/metrics"
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv (WSL2)",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Do we need public access on standard ports 80/443 or are 9080/8443 sufficient?",
+    "What is the certificate provisioning/renewal method (Let's Encrypt HTTP-01/DNS-01, external PKI) and domains?",
+    "Should we deploy dual certificates (ECDSA primary with RSA fallback) for legacy client compatibility?",
+    "Workload profile: static file serving vs reverse proxy, expected RPS/throughput and concurrency targets, latency SLOs.",
+    "Where will content live (Linux ext4 within WSL2 VHDX vs Windows bind mounts under /mnt/*)?",
+    "Proxy cache design: which paths to cache, desired hit ratio, persistence across restarts, cache size on disk vs keys zone size in RAM.",
+    "Do we need HTTP/2 and/or HTTP/3 (QUIC) enabled on 8443, and are UDP ports acceptable to expose?",
+    "Log strategy: stdout/stderr vs /var/log/nginx files, rotation/retention requirements, centralization.",
+    "Ability to set required sysctls/ulimits under Docker Desktop/WSL2 (somaxconn, fs.file-max, nofile).",
+    "Security requirements: minimum TLS version, HSTS, OCSP stapling, session ticket key rotation, auth needs.",
+    "Upstream topology if proxying (addresses, health checks, upstream keepalive settings, timeouts).",
+    "Do we need LAN exposure from WSL2 (Windows firewall rules, portproxy) or is access limited to the host?"
+  ],
+  "risks": [
+    "Host ports 80/443 are already in use by an unknown process; any mapping to 80/443 would conflict.",
+    "Inbound access to WSL2 may be blocked by Windows Firewall/NAT; 9080/8443 may not be reachable from LAN without rules.",
+    "High listen backlog (16384) may be capped by host somaxconn; backlog effectiveness depends on sysctl not yet tuned.",
+    "Default ulimit (nofile) may be too low, causing EMFILE under load.",
+    "WSL2/Docker Desktop may restrict or ignore some sysctls; tuning portability risk.",
+    "Serving files from Windows-mounted paths (/mnt/*) can degrade performance and break sendfile semantics.",
+    "Relying on overlay2 for cache/logs without dedicated volumes can hurt I/O performance and persistence.",
+    "Ext4 mount options (noatime,nodiratime,lazytime) are not controllable per-container; storage assumptions may not hold.",
+    "ECDSA-only certificate may break legacy clients; lack of RSA fallback reduces compatibility.",
+    "Compression disabled may hurt latency/bandwidth for large text payloads; performance trade-off unvalidated.",
+    "Large backlog + multi_accept can amplify SYN flood impact if kernel protections are not tuned.",
+    "Container memory is unlimited by default; cache and buffers can bloat WSL2 memory causing host pressure.",
+    "Planned 2g memory limit alongside ~1 GiB cache may cause eviction or throttling under concurrent load.",
+    "Log files under /var/log/nginx can grow unbounded if not rotated; container restarts may lose logs if not persisted.",
+    "Docker Desktop port proxy/NAT may limit peak connection rate vs bare metal; high-pps scenarios may underperform.",
+    "Current system shows heavy CPU load (stress-ng, node); noisy neighbor effects will skew benchmarking."
+  ],
+  "next_steps": [
+    "Confirm exposure plan: keep 9080/8443 mappings; if internet/LAN access is needed, add Windows Firewall allow rules and optional portproxy from 80/443.",
+    "Provision TLS with automation: obtain ECDSA P-256 plus RSA-2048 fallback certs; set OCSP stapling and session resumption; automate renewals and nginx reload.",
+    "Create docker-compose with resource controls: mem_limit 2g (or adjust per test), pids_limit, ulimits nofile=131072, and CPU reservations/limits as needed.",
+    "Add sysctls in compose (where supported): net.core.somaxconn=16384 and verify effective values at runtime.",
+    "Configure nginx for performance: worker_processes 8, worker_connections >= 8192, keepalive_timeout ~30s, sendfile on, tcp_nopush on, tcp_nodelay on, multi_accept on, listen reuseport.",
+    "Decide on HTTP/2 (enable on 8443) and evaluate HTTP/3; if enabling HTTP/3, expose UDP 8443 and test client compatibility.",
+    "Define proxy cache: dedicated volume on Linux ext4 (not /mnt/*), size/quota, keys_zone memory size, cacheable paths, and eviction policy.",
+    "Use stdout/stderr for access/error logs with JSON format; configure Docker log driver/rotation; only bind-mount /var/log/nginx if compliance requires file logs plus logrotate.",
+    "Avoid serving from Windows-mounted paths; place static assets and cache on WSL2 ext4-backed volumes.",
+    "Benchmark with realistic traffic (RPS/concurrency mix); capture latency percentiles and CPU/mem; iterate worker counts, connections, backlog, and cache size.",
+    "Harden TLS: enforce TLS 1.2/1.3, set modern AES-GCM suites, HSTS if appropriate, and rotate session ticket keys.",
+    "Add healthcheck and observability: nginx stub_status or exporter, error rate/latency dashboards, and alerts on saturation (CPU, FD usage, 5xx).",
+    "Verify and raise container nofile and host fs.file-max; confirm effective limits inside the container.",
+    "Identify and document the processes bound to 80/443; ensure no conflict with any future port changes."
+  ]
+}

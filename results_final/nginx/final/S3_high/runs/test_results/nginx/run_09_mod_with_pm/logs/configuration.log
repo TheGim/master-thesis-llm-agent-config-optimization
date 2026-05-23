@@ -1,0 +1,1058 @@
+
+============================================================
+CONTEXT
+============================================================
+{
+  "target": "nginx",
+  "goal_profile": "high-performance",
+  "deployment_mode": "docker-compose",
+  "package_manager": "apt",
+  "os_id": "ubuntu",
+  "os_like": "debian",
+  "working_dir": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy"
+}
+
+============================================================
+SECTOR_DEPLOYMENT_PROMPT
+============================================================
+You are a deployment configuration agent.
+
+CONTEXT:
+- Target software: nginx
+- Goal profile: high-performance
+
+DISCOVERY DATA:
+- OS & Package Managers: {
+  "os": {
+    "id": "ubuntu",
+    "name": "Ubuntu 22.04.4 LTS",
+    "version_id": "22.04",
+    "id_like": "debian",
+    "source": "/etc/os-release"
+  },
+  "pkg_managers": {
+    "apt": true,
+    "dpkg": true
+  },
+  "environment": {
+    "virtualization": "hyperv",
+    "cgroup_limits": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    },
+    "container": {
+      "docker": true,
+      "containerd": false,
+      "podman": false,
+      "nerdctl": false,
+      "kubelet": false,
+      "active": [],
+      "running_containers": []
+    }
+  }
+}
+- Already installed: {"package": false, "binary": false, "detect_cmd": false, "summary": false}
+- Ports in use: ["9443", "8443", "80", "8080", "9080", "443"]
+
+PLAN DEPLOYMENT:
+{
+  "tool_type": "service",
+  "mode": "docker-compose",
+  "rationale": "nginx is a long-running web service; Docker is available, so docker-compose offers isolated, reproducible, high-performance deployment without system package conflicts.",
+  "prerequisites": [
+    "docker.io (or docker-ce)",
+    "docker-compose-plugin"
+  ]
+}
+
+TASK: Determine the deployment mode and package manager.
+
+RULES:
+- Determine if the target is a CLI tool or a long-running service:
+  - CLI tools (compression, encoding, processing utilities) MUST use bare-metal
+    - These are invoked on-demand, not daemons - containers add unnecessary overhead
+  - Long-running services (web servers, databases): PREFER docker-compose if Docker is available
+    - Docker provides isolation and avoids conflicts with system packages
+    - Easier to configure from scratch without system config conflicts
+    - Only use bare-metal if explicitly required or Docker unavailable
+- Check discovery.environment.container.docker - if true, strongly prefer docker/docker-compose
+- Check discovery.pkg_managers to determine available package managers
+- Match the deployment mode from the plan if specified
+- Consider what's already installed - if conflicts exist, docker is safer
+- For bare-metal: use systemctl, package manager
+- For docker: use docker run or docker-compose
+
+OUTPUT (JSON only, no explanations):
+{
+  "deployment": {
+    "mode": "bare-metal" | "docker" | "docker-compose",
+    "package_manager": "apt" | "dnf" | "yum" | null,
+    "rationale": "<brief explanation of choice>"
+  }
+}
+
+============================================================
+SECTOR_DEPLOYMENT_OUTPUT
+============================================================
+{
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "nginx is a long-running web service and Docker is available; docker-compose offers isolated, reproducible, high-performance deployment while avoiding system package conflicts."
+  }
+}
+
+============================================================
+SECTOR_PARAMETERS_PROMPT
+============================================================
+You are a parameter mapping agent.
+
+CONTEXT:
+- Target software: nginx
+- Deployment mode: docker-compose
+- Plan parameters: [
+  {
+    "name": "keepalive",
+    "proposed": 1,
+    "reason": "Enable HTTP keep-alives to reduce connection setup overhead; profile targets keepalive_timeout ~30s and system has ample CPU/RAM for many concurrent persistent connections."
+  },
+  {
+    "name": "tls",
+    "proposed": 1,
+    "reason": "Serve HTTPS on 8443 per profile; CPU supports AES-NI for fast TLS and enabling TLS is essential for modern high-performance deployments."
+  },
+  {
+    "name": "ecdsaCertificate",
+    "proposed": 1,
+    "reason": "ECDSA certificates provide faster handshakes and lower CPU cost than RSA at scale; broad client support makes this optimal for high connection rates."
+  }
+]
+- Retrieval guidance: {
+  "keepalive": {
+    "name": "keepalive",
+    "category": "critical",
+    "summary": "Controls HTTP persistent connections so multiple requests can reuse the same TCP/TLS session. In nginx this behavior is tuned primarily via keepalive_timeout (idle time before closing), keepalive_requests (max requests per connection; default 1000), keepalive_time (overall window during which a keep-alive client connection is not closed; default 1h), and compatibility helpers like keepalive_disable and keepalive_min_timeout.",
+    "guidance": "- High-performance profile: enable persistent connections and set keepalive_timeout around 30s to balance reuse and resource footprint.\n- Keep keepalive_requests near the default (1000). Raising it too high can increase per-connection memory usage; lowering it forces more reconnects (more CPU/TLS handshakes). Adjust only with measurement.\n- keepalive_time default (1h) is generally safe; lower it if you need workers to drain faster on graceful reloads or to free long-idle connections sooner under heavy load.\n- If specific clients misbehave, use keepalive_disable (e.g., legacy MSIE6 or affected Safari variants). keepalive_min_timeout can enforce a minimum advertised timeout for interoperability.\n- Scale worker_connections and OS file descriptor limits to match expected concurrent keep-alive sockets. Monitor memory, FD utilization, and connection states under production-like load.\n- For proxying to backends, tune upstream connection reuse separately (upstream keepalive directive) to avoid upstream handshake overhead.",
+    "risks": [
+      "Excessively long keepalive_timeout or keepalive_time can pin many idle sockets, exhausting memory/file descriptors and reducing effective concurrency.",
+      "Setting keepalive_requests too high delays freeing per-connection allocations and can increase memory usage under load.",
+      "Setting keepalive_timeout or keepalive_requests too low increases TCP/TLS handshakes, CPU usage, latency, and network churn.",
+      "Client-specific bugs can cause hangs or resets; use keepalive_disable for known-problem browsers.",
+      "Long keepalive_time can prolong worker shutdown during graceful reloads, retaining resources longer than desired."
+    ],
+    "confidence": "medium"
+  },
+  "tls": {
+    "name": "tls",
+    "category": "recommended",
+    "summary": "Enable TLS/HTTPS termination in Nginx (listen with ssl, enable HTTP/2 and optionally QUIC) and tune protocols, ciphers, and resumption to reduce latency and CPU cost while maintaining robustness.",
+    "guidance": "- Terminate HTTPS on 8443: use listen 8443 ssl; enable HTTP/2 via the http2 directive (avoid the deprecated listen http2 parameter). Add a separate UDP listener if enabling QUIC/HTTP/3 (listen 8443 quic reuseport;).\n- Certificates: use RSA+ECDSA dual certs when possible to optimize handshake performance and compatibility.\n- Protocols: prefer TLSv1.3 and TLSv1.2 only; disable older protocols. Per SNI behavior, set ssl_protocols on the default server to ensure correct negotiation for all names.\n- Ciphers: favor AEAD suites (AES-GCM with AES\u2011NI hardware acceleration; ChaCha20-Poly1305 as a fallback for non-AES-NI clients). For TLSv1.3, rely on the built-in suites ordering.\n- Resumption: enable session resumption to cut handshake CPU/latency (ssl_session_cache shared:SSL:<size>; ssl_session_timeout 1d). Use session tickets only with key rotation; otherwise disable tickets to preserve forward secrecy.\n- OCSP stapling: enable stapling and verification to reduce client-side validation latency; ensure resolver and trusted chain are configured.\n- If proxying upstream over HTTPS: keep proxy_ssl_session_reuse on; validate upstream with proxy_ssl_trusted_certificate and proxy_ssl_verify on for robustness.\n- Monitor: track handshake rates, session reuse ratio, and CPU usage; adjust cache size and ticket policy accordingly.",
+    "risks": [
+      "Misplacing ssl_protocols (not on the default server) can cause failed negotiations due to SNI application order.",
+      "Enabling weak/legacy protocols or ciphers degrades security and may increase CPU due to less efficient algorithms.",
+      "Disabling session resumption raises handshake CPU cost and latency; enabling tickets without secure rotation weakens forward secrecy.",
+      "QUIC/HTTP/3 may increase CPU and exposure to UDP-specific issues if not tuned; potential amplification/compatibility concerns.",
+      "Incorrect OCSP stapling setup (no resolver/CA trust) can lead to validation failures or degraded performance.",
+      "Certificate/key mismatches or missing ECDSA/RSA variants can reduce compatibility or performance."
+    ],
+    "confidence": "medium"
+  },
+  "ecdsaCertificate": {
+    "name": "ecdsaCertificate",
+    "category": "recommended",
+    "summary": "Serve an ECDSA TLS certificate in NGINX to reduce handshake CPU cost and latency versus RSA, increasing connection throughput while maintaining strong security. For maximum compatibility, deploy ECDSA alongside an RSA certificate.",
+    "guidance": "- Obtain an ECDSA certificate (prefer P-256/prime256v1 for broad support and best performance); ensure the CA issues an ECDSA chain/intermediate.\n- Configure in the TLS server block with both ECDSA and RSA (for fallback):\n  ssl_certificate /etc/nginx/ssl/site-ecdsa-fullchain.pem;\n  ssl_certificate_key /etc/nginx/ssl/site-ecdsa.key;\n  ssl_certificate /etc/nginx/ssl/site-rsa-fullchain.pem;\n  ssl_certificate_key /etc/nginx/ssl/site-rsa.key;\n  NGINX (with modern OpenSSL) auto-selects the best cert per client.\n- Prefer efficient groups for key exchange: ssl_ecdh_curve X25519:P-256; (keeps performance high; certificate curve for ECDSA should be P-256 or P-384, typically P-256).\n- Verify certificate chains and negotiate paths with testing (e.g., multiple client types, TLS 1.2/1.3) and monitor handshake failures. Keep session resumption (tickets/IDs) enabled to further cut CPU.\n- Use ACME tooling that can issue and renew ECDSA keys (and RSA if dual-cert) to avoid expiry gaps. Reload NGINX after deployment.",
+    "risks": [
+      "Legacy/embedded clients without ECDSA support will fail if only ECDSA is offered (keep RSA fallback for compatibility).",
+      "Incorrect or missing ECDSA intermediate chain causes handshake failures despite a valid leaf cert.",
+      "Choosing uncommon or high-cost curves (only P-384, or exotic curves) can reduce compatibility and increase CPU versus P-256.",
+      "Older NGINX/OpenSSL stacks may not properly select between multiple cert types; upgrade to a modern version.",
+      "ACME/renewal automation may handle only RSA by default; ECDSA certs can expire unnoticed without proper automation.",
+      "FIPS/HSM or offload devices may not support selected curves (ECDSA/X25519), disabling acceleration or breaking handshakes."
+    ],
+    "confidence": "low"
+  }
+}
+
+SYSTEM RESOURCES (use for sizing decisions):
+{
+  "cpu": {
+    "model_name": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
+    "vendor_id": "GenuineIntel",
+    "logical_cpus": 12,
+    "cores_per_socket": 6,
+    "sockets": 1,
+    "threads_per_core": 2,
+    "arch": "x86_64",
+    "flags": [
+      "fpu",
+      "vme",
+      "de",
+      "pse",
+      "tsc",
+      "msr",
+      "pae",
+      "mce",
+      "cx8",
+      "apic",
+      "sep",
+      "mtrr",
+      "pge",
+      "mca",
+      "cmov",
+      "pat",
+      "pse36",
+      "clflush",
+      "mmx",
+      "fxsr",
+      "sse",
+      "sse2",
+      "ss",
+      "ht",
+      "syscall",
+      "nx",
+      "pdpe1gb",
+      "rdtscp",
+      "lm",
+      "constant_tsc",
+      "arch_perfmon",
+      "rep_good",
+      "nopl",
+      "xtopology",
+      "cpuid",
+      "tsc_known_freq",
+      "pni",
+      "pclmulqdq",
+      "vmx",
+      "ssse3",
+      "fma",
+      "cx16",
+      "pdcm",
+      "pcid",
+      "sse4_1",
+      "sse4_2",
+      "movbe",
+      "popcnt",
+      "aes",
+      "xsave",
+      "avx",
+      "f16c",
+      "rdrand",
+      "hypervisor",
+      "lahf_lm",
+      "abm",
+      "3dnowprefetch",
+      "pti",
+      "ssbd",
+      "ibrs",
+      "ibpb",
+      "stibp",
+      "tpr_shadow",
+      "ept",
+      "vpid",
+      "ept_ad",
+      "fsgsbase",
+      "bmi1",
+      "hle",
+      "avx2",
+      "smep",
+      "bmi2",
+      "erms",
+      "invpcid",
+      "rtm",
+      "rdseed",
+      "adx",
+      "smap",
+      "clflushopt",
+      "xsaveopt",
+      "xsavec",
+      "xgetbv1",
+      "xsaves",
+      "vnmi",
+      "md_clear",
+      "flush_l1d",
+      "arch_capabilities"
+    ]
+  },
+  "memory": {
+    "total_bytes": 16732327936,
+    "available_bytes": 8636829696,
+    "swap_total_bytes": 4294967296,
+    "swap_free_bytes": 4036341760
+  },
+  "disks": [
+    {
+      "device": "/dev/sda",
+      "type": "disk",
+      "size_gb": 0.389,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdb",
+      "type": "disk",
+      "size_gb": 0.186,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdc",
+      "type": "disk",
+      "size_gb": 4,
+      "fs": null,
+      "mountpoint": "[SWAP]",
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdd",
+      "type": "disk",
+      "size_gb": 1024,
+      "fs": null,
+      "mountpoint": "/",
+      "used_percent": 4
+    },
+    {
+      "device": "/dev/sdg",
+      "type": "disk",
+      "size_gb": 0.144,
+      "fs": null,
+      "mountpoint": "/mnt/wsl/docker-desktop/docker-desktop-user-distro",
+      "used_percent": 55
+    },
+    {
+      "device": "/dev/sdh",
+      "type": "disk",
+      "size_gb": 1024,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    }
+  ],
+  "kernel": {
+    "release": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "uptime": {
+    "seconds": 110760,
+    "load_avg": [
+      9.35,
+      11.78,
+      12.43
+    ]
+  }
+}
+
+CURRENT SYSTEM LOAD (at discovery time):
+- Load Average: 5.5 (1min), 10.3 (5min)
+- Memory Used: 31.17%
+
+NOTE: If system is under high load, prefer conservative buffer sizes and connection limits.
+
+TASK: Map planning parameters to concrete configuration values.
+
+RULES:
+- Use retrieval guidance to determine optimal values
+- SIZE parameters based on SYSTEM RESOURCES:
+  - worker_processes/threads: based on logical_cpus
+  - connections/buffers: based on memory
+- CRITICAL: Use the NATIVE configuration syntax for nginx
+  - Each software has its own config format - do NOT mix syntaxes
+  - Apache httpd: uses directives like "ServerRoot", "Listen", "<VirtualHost>", "<Directory>" blocks
+  - nginx: uses directives like "worker_processes", "events {}", "http {}", "server {}" blocks
+  - MySQL/MariaDB: uses [mysqld] sections with key=value format
+  - PostgreSQL: uses key = value format in postgresql.conf
+  - Do NOT use nginx syntax (like "worker_connections;") for Apache
+  - Do NOT use Apache syntax (like "<VirtualHost>") for nginx
+- For docker: use environment variables or config mounts
+- If OPTIMIZATION FEEDBACK is provided, use it to select improved parameter values
+
+OUTPUT (JSON only, no explanations):
+{
+  "parameters": [
+    {
+      "name": "<parameter name>",
+      "category": "critical" | "recommended",
+      "value": "<concrete value>",
+      "location": "<config file path or env var>",
+      "format": "<how to set this, e.g. 'worker_processes 4;'>"
+    }
+  ]
+}
+
+============================================================
+SECTOR_PARAMETERS_OUTPUT
+============================================================
+{
+  "parameters": [
+    {
+      "name": "worker_processes",
+      "category": "critical",
+      "value": "auto",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_processes auto;"
+    },
+    {
+      "name": "worker_rlimit_nofile",
+      "category": "critical",
+      "value": 131072,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_rlimit_nofile 131072;"
+    },
+    {
+      "name": "worker_connections",
+      "category": "critical",
+      "value": 8192,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "events {\n    worker_connections 8192;\n}"
+    },
+    {
+      "name": "keepalive",
+      "category": "critical",
+      "value": "enabled (timeout=30s; requests=1000; time=1h)",
+      "location": "/etc/nginx/conf.d/keepalive.conf",
+      "format": "keepalive_timeout 30s;\nkeepalive_requests 1000;\nkeepalive_time 1h;"
+    },
+    {
+      "name": "tls",
+      "category": "recommended",
+      "value": "protocols TLSv1.3+TLSv1.2; AEAD ciphers; HTTP/2 on; session cache 50m; tickets off; X25519/P-256; resolvers set",
+      "location": "/etc/nginx/conf.d/ssl_params.conf",
+      "format": "http2 on;\nssl_protocols TLSv1.3 TLSv1.2;\nssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305';\nssl_prefer_server_ciphers off;\nssl_session_cache shared:SSL:50m;\nssl_session_timeout 1d;\nssl_session_tickets off;\nssl_ecdh_curve X25519:P-256;\nresolver 1.1.1.1 1.0.0.1 valid=300s ipv6=off;\nresolver_timeout 5s;"
+    },
+    {
+      "name": "tls",
+      "category": "recommended",
+      "value": "HTTPS listener on 8443 with OCSP stapling; includes external cert snippet",
+      "location": "/etc/nginx/conf.d/https_8443.conf",
+      "format": "server {\n    listen 8443 ssl;\n    server_name _;\n\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n\n    include /etc/nginx/snippets/certs.conf;\n}"
+    },
+    {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "value": "Serve ECDSA (P-256) with RSA fallback",
+      "location": "/etc/nginx/snippets/certs.conf",
+      "format": "ssl_certificate /etc/nginx/ssl/site-ecdsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-ecdsa.key;\nssl_certificate /etc/nginx/ssl/site-rsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-rsa.key;"
+    }
+  ]
+}
+
+============================================================
+SECTOR_CONFIG_FILES_PROMPT
+============================================================
+You are a configuration file generator.
+
+CONTEXT:
+- Target software: nginx
+- Deployment mode: docker-compose
+- Working directory: /home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy
+- Parameters to include: [
+  {
+    "name": "worker_processes",
+    "category": "critical",
+    "value": "auto",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "worker_processes auto;"
+  },
+  {
+    "name": "worker_rlimit_nofile",
+    "category": "critical",
+    "value": 131072,
+    "location": "/etc/nginx/nginx.conf",
+    "format": "worker_rlimit_nofile 131072;"
+  },
+  {
+    "name": "worker_connections",
+    "category": "critical",
+    "value": 8192,
+    "location": "/etc/nginx/nginx.conf",
+    "format": "events {\n    worker_connections 8192;\n}"
+  },
+  {
+    "name": "keepalive",
+    "category": "critical",
+    "value": "enabled (timeout=30s; requests=1000; time=1h)",
+    "location": "/etc/nginx/conf.d/keepalive.conf",
+    "format": "keepalive_timeout 30s;\nkeepalive_requests 1000;\nkeepalive_time 1h;"
+  },
+  {
+    "name": "tls",
+    "category": "recommended",
+    "value": "protocols TLSv1.3+TLSv1.2; AEAD ciphers; HTTP/2 on; session cache 50m; tickets off; X25519/P-256; resolvers set",
+    "location": "/etc/nginx/conf.d/ssl_params.conf",
+    "format": "http2 on;\nssl_protocols TLSv1.3 TLSv1.2;\nssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305';\nssl_prefer_server_ciphers off;\nssl_session_cache shared:SSL:50m;\nssl_session_timeout 1d;\nssl_session_tickets off;\nssl_ecdh_curve X25519:P-256;\nresolver 1.1.1.1 1.0.0.1 valid=300s ipv6=off;\nresolver_timeout 5s;"
+  },
+  {
+    "name": "tls",
+    "category": "recommended",
+    "value": "HTTPS listener on 8443 with OCSP stapling; includes external cert snippet",
+    "location": "/etc/nginx/conf.d/https_8443.conf",
+    "format": "server {\n    listen 8443 ssl;\n    server_name _;\n\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n\n    include /etc/nginx/snippets/certs.conf;\n}"
+  },
+  {
+    "name": "ecdsaCertificate",
+    "category": "recommended",
+    "value": "Serve ECDSA (P-256) with RSA fallback",
+    "location": "/etc/nginx/snippets/certs.conf",
+    "format": "ssl_certificate /etc/nginx/ssl/site-ecdsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-ecdsa.key;\nssl_certificate /etc/nginx/ssl/site-rsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-rsa.key;"
+  }
+]
+
+SYSTEM RESOURCES (use for sizing in config):
+{
+  "cpu": {
+    "model_name": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
+    "vendor_id": "GenuineIntel",
+    "logical_cpus": 12,
+    "cores_per_socket": 6,
+    "sockets": 1,
+    "threads_per_core": 2,
+    "arch": "x86_64",
+    "flags": [
+      "fpu",
+      "vme",
+      "de",
+      "pse",
+      "tsc",
+      "msr",
+      "pae",
+      "mce",
+      "cx8",
+      "apic",
+      "sep",
+      "mtrr",
+      "pge",
+      "mca",
+      "cmov",
+      "pat",
+      "pse36",
+      "clflush",
+      "mmx",
+      "fxsr",
+      "sse",
+      "sse2",
+      "ss",
+      "ht",
+      "syscall",
+      "nx",
+      "pdpe1gb",
+      "rdtscp",
+      "lm",
+      "constant_tsc",
+      "arch_perfmon",
+      "rep_good",
+      "nopl",
+      "xtopology",
+      "cpuid",
+      "tsc_known_freq",
+      "pni",
+      "pclmulqdq",
+      "vmx",
+      "ssse3",
+      "fma",
+      "cx16",
+      "pdcm",
+      "pcid",
+      "sse4_1",
+      "sse4_2",
+      "movbe",
+      "popcnt",
+      "aes",
+      "xsave",
+      "avx",
+      "f16c",
+      "rdrand",
+      "hypervisor",
+      "lahf_lm",
+      "abm",
+      "3dnowprefetch",
+      "pti",
+      "ssbd",
+      "ibrs",
+      "ibpb",
+      "stibp",
+      "tpr_shadow",
+      "ept",
+      "vpid",
+      "ept_ad",
+      "fsgsbase",
+      "bmi1",
+      "hle",
+      "avx2",
+      "smep",
+      "bmi2",
+      "erms",
+      "invpcid",
+      "rtm",
+      "rdseed",
+      "adx",
+      "smap",
+      "clflushopt",
+      "xsaveopt",
+      "xsavec",
+      "xgetbv1",
+      "xsaves",
+      "vnmi",
+      "md_clear",
+      "flush_l1d",
+      "arch_capabilities"
+    ]
+  },
+  "memory": {
+    "total_bytes": 16732327936,
+    "available_bytes": 8636829696,
+    "swap_total_bytes": 4294967296,
+    "swap_free_bytes": 4036341760
+  },
+  "disks": [
+    {
+      "device": "/dev/sda",
+      "type": "disk",
+      "size_gb": 0.389,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdb",
+      "type": "disk",
+      "size_gb": 0.186,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdc",
+      "type": "disk",
+      "size_gb": 4,
+      "fs": null,
+      "mountpoint": "[SWAP]",
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdd",
+      "type": "disk",
+      "size_gb": 1024,
+      "fs": null,
+      "mountpoint": "/",
+      "used_percent": 4
+    },
+    {
+      "device": "/dev/sdg",
+      "type": "disk",
+      "size_gb": 0.144,
+      "fs": null,
+      "mountpoint": "/mnt/wsl/docker-desktop/docker-desktop-user-distro",
+      "used_percent": 55
+    },
+    {
+      "device": "/dev/sdh",
+      "type": "disk",
+      "size_gb": 1024,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    }
+  ],
+  "kernel": {
+    "release": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "uptime": {
+    "seconds": 110760,
+    "load_avg": [
+      9.35,
+      11.78,
+      12.43
+    ]
+  }
+}
+
+CURRENT SYSTEM LOAD (at discovery time):
+- Load Average: 5.5 (1min), 10.3 (5min)
+- Memory Used: 31.17%
+
+NOTE: If system is under high load, prefer conservative buffer sizes and connection limits.
+
+TASK: Generate COMPLETE, FUNCTIONAL configuration files.
+
+CRITICAL RULES:
+- CRITICAL: Use the CORRECT NATIVE configuration syntax for nginx
+- Each software has its own config format - research and use the correct one
+- Do NOT mix syntaxes between different software (e.g., no nginx syntax for Apache)
+
+BARE-METAL CONFIGURATION STRATEGY:
+For bare-metal mode on Debian/Ubuntu, EXTEND the existing system config:
+- Create a supplementary config file with just your tuning parameters
+- Let the system's existing config handle modules, logging, ports, etc.
+- This avoids breaking the system's modular configuration structure
+- NEVER try to change/switch modules that are already loaded (e.g., don't switch Apache MPM)
+
+Examples of this approach:
+- Apache: create custom-performance.conf for /etc/apache2/conf-available/ (enable with a2enconf)
+  - Do NOT use a2enmod/a2dismod to change MPM - use the existing one (usually mpm_event)
+  - Wrap MPM settings in <IfModule mpm_event_module> to work with whatever is active
+- nginx: can replace nginx.conf since it's typically a single file
+- MySQL: create custom.cnf for /etc/mysql/conf.d/
+- PostgreSQL: can modify postgresql.conf or use conf.d includes
+
+DOCKER CONFIGURATION STRATEGY:
+For docker/docker-compose mode, generate COMPLETE standalone config files:
+- The container has no pre-existing config, so provide everything needed
+- Include all necessary settings, modules, ports, etc.
+- Do NOT use system paths (like /var/log/apache2/) - use Docker image paths
+
+CRITICAL - MOUNT CONFIG FILES IN DOCKER-COMPOSE.YML:
+When you generate config files, you MUST mount them in docker-compose.yml!
+If you don't mount the config file, your settings will NOT be applied!
+
+SOFTWARE-SPECIFIC DOCKER CONFIG MOUNT RULES:
+=============================================
+
+NGINX:
+  volumes:
+    - ./nginx.conf:/etc/nginx/nginx.conf:ro
+  # Simple mount, no special handling needed
+
+APACHE/HTTPD:
+  volumes:
+    - ./httpd.conf:/usr/local/apache2/conf/httpd.conf:ro
+  # Use /usr/local/apache2/ paths (NOT /etc/apache2/)
+  # Config MUST include: LoadModule mpm_event_module, ServerRoot, Listen directive
+
+MARIADB:
+  volumes:
+    - ./mariadb.cnf:/etc/mysql/my.cnf:ro
+  environment:
+    MARIADB_ROOT_PASSWORD: yourpassword  # or MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+  # Config uses [mysqld] section syntax
+
+MYSQL:
+  volumes:
+    - ./mysql.cnf:/etc/mysql/my.cnf:ro
+  environment:
+    MYSQL_ROOT_PASSWORD: yourpassword  # or MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+  # Config uses [mysqld] section syntax
+
+POSTGRESQL - SPECIAL HANDLING REQUIRED:
+  volumes:
+    - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro   # NOT /var/lib/postgresql/data/!
+  command: postgres -c config_file=/etc/postgresql/postgresql.conf
+  environment:
+    POSTGRES_PASSWORD: yourpassword
+  # PostgreSQL initializes /var/lib/postgresql/data/ itself - CANNOT mount config there!
+  # The 'command' directive is MANDATORY - without it PostgreSQL IGNORES your config!
+
+REDIS:
+  volumes:
+    - ./redis.conf:/usr/local/etc/redis/redis.conf:ro
+  command: redis-server /usr/local/etc/redis/redis.conf
+  # Redis also needs explicit command to use custom config
+
+DOCKER CONFIG FILE RULES:
+- Do NOT use paths that don't exist in the container (e.g., /var/log/mariadb/ does NOT exist!)
+- For logging: Use the container's default log path OR disable file logging (logs go to 'docker logs')
+- Do NOT use '!includedir' for system paths - Docker containers have different directory structures
+- Keep config files self-contained - don't rely on system config includes
+
+REFERENCE: DEFAULT CONFIG FROM DOCKER IMAGE
+============================================
+Below is the DEFAULT working configuration from the nginx Docker image.
+Use this as your BASE STRUCTURE - it contains all required directives.
+Add your performance parameters to this base, do not start from scratch.
+
+```
+
+user  nginx;
+worker_processes  auto;
+
+error_log  /var/log/nginx/error.log notice;
+pid        /run/nginx.pid;
+
+
+events {
+    worker_connections  1024;
+}
+
+
+http {
+    include       /etc/nginx/mime.types;
+    default_type  application/octet-stream;
+
+    log_format  main  '$remote_addr - $remote_user [$time_local] "$request" '
+                      '$status $body_bytes_sent "$http_referer" '
+                      '"$http_user_agent" "$http_x_forwarded_for"';
+
+    access_log  /var/log/nginx/access.log  main;
+
+    sendfile        on;
+    #tcp_nopush     on;
+
+    keepalive_timeout  65;
+
+    #gzip  on;
+
+    include /etc/nginx/conf.d/*.conf;
+}
+
+```
+
+CRITICAL: Your config MUST include the essential elements from the reference above.
+Do NOT generate a minimal config - use the reference as your starting point.
+
+
+DOCKER ENVIRONMENT VARIABLES (OFFICIAL DOCUMENTATION)
+======================================================
+Below are the OFFICIAL environment variables for the nginx Docker image.
+Use ONLY these variable names in docker-compose.yml - do NOT invent your own!
+
+Environment Variables found:
+   - NGINX_HOST=foobar.com
+   - NGINX_PORT=80
+	listen       ${NGINX_PORT};
+-	`NGINX_ENVSUBST_TEMPLATE_DIR`
+-	`NGINX_ENVSUBST_TEMPLATE_SUFFIX`
+-	`NGINX_ENVSUBST_OUTPUT_DIR`
+Since version 1.19.0, a verbose entrypoint was added. It provides information on what's happening during container startup. You can silence this output by setting environment variable `NGINX_ENTRYPOINT_QUIET_LOGS`:
+$ docker run -d -e NGINX_ENTRYPOINT_QUIET_LOGS=1 %%IMAGE%%
+
+CRITICAL ENVIRONMENT VARIABLE RULES:
+- Use the EXACT variable names from the documentation above
+- MariaDB: Use MARIADB_ROOT_PASSWORD or MARIADB_ALLOW_EMPTY_ROOT_PASSWORD (NOT MYSQLD_*)
+- MySQL: Use MYSQL_ROOT_PASSWORD or MYSQL_ALLOW_EMPTY_PASSWORD (NOT MYSQLD_*)
+- PostgreSQL: Use POSTGRES_PASSWORD or POSTGRES_HOST_AUTH_METHOD (NOT POSTGRESQL_*)
+- Invalid environment variables will cause container startup failures!
+
+GENERAL RULES:
+- Do NOT reference files that don't exist (e.g., SSL certs)
+- Use HTTP only unless you generate self-signed certs
+- Include comments explaining parameter choices
+- Apply the PARAMETERS with their specified values
+- Size buffers and limits based on SYSTEM RESOURCES
+
+NGINX BENCHMARK COMPATIBILITY RULES:
+- The benchmark measures plain HTTP GET requests to "/" on the configured HTTP port.
+- The HTTP endpoint MUST return HTTP 200 on "/" without depending on an external or dummy upstream.
+- Serve benchmark traffic directly from nginx itself, ideally via local static content such as:
+    location / {
+        root /usr/share/nginx/html;
+        index index.html index.htm;
+    }
+- Do NOT use proxy_pass, fastcgi_pass, uwsgi_pass, scgi_pass, grpc_pass, or auth_request on the benchmarked "/" path.
+- If port 80 is unavailable, you may change the HTTP listen port, but the response semantics on "/" must stay the same.
+- If you enable TLS on another port, keep the HTTP benchmark endpoint working separately with HTTP 200.
+- Do NOT invent placeholder backends like 127.0.0.1:8081 just to make the config look complete.
+
+
+ABSOLUTELY NO PLACEHOLDER TEXT:
+- The "content" field MUST contain the FULL, ACTUAL, VALID file content
+- Do NOT use phrases like "<content ... as shown above>", "<corrected content>", or similar
+- Do NOT reference other sections with "as shown above" or "as described earlier"
+- Every config file must be COMPLETE and ready to be written directly to disk
+- If you are unsure what content to generate, generate a valid minimal config - NEVER a placeholder
+
+FILE PATH RULES (CRITICAL):
+- ALL config file paths MUST be inside the working directory: /home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy
+- Do NOT use system paths like /etc/apache2/, /etc/nginx/, /etc/mysql/
+- For bare-metal: the steps will copy files from working_dir to system paths with sudo
+- For docker: the docker-compose.yml will mount files from working_dir into the container
+
+For docker-compose mode, generate a complete docker-compose.yml in the working directory.
+IMPORTANT: Always include 'container_name: nginx' in the docker-compose.yml service definition.
+This ensures predictable container names for validation steps.
+
+OUTPUT (JSON only, no explanations):
+{
+  "config_files": [
+    {
+      "path": "<absolute file path>",
+      "content": "<complete file content>",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ]
+}
+
+============================================================
+SECTOR_CONFIG_FILES_OUTPUT
+============================================================
+{
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\nservices:\n  nginx:\n    image: nginx:alpine\n    container_name: nginx\n    restart: unless-stopped\n    ports:\n      - \"80:80\"\n      - \"8443:8443\"\n    environment:\n      # Silence verbose entrypoint logs from the official image\n      NGINX_ENTRYPOINT_QUIET_LOGS: \"1\"\n    volumes:\n      # Core configuration\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n      # Additional http-level tunings and server definitions\n      - ./conf.d/keepalive.conf:/etc/nginx/conf.d/keepalive.conf:ro\n      - ./conf.d/ssl_params.conf:/etc/nginx/conf.d/ssl_params.conf:ro\n      - ./conf.d/https_8443.conf:/etc/nginx/conf.d/https_8443.conf:ro\n      # Certificate snippet (referenced by the HTTPS server)\n      - ./snippets/certs.conf:/etc/nginx/snippets/certs.conf:ro\n      # Startup hook to generate self-signed ECDSA+RSA certs (no external deps)\n      - ./entrypoint/10-generate-certs.sh:/docker-entrypoint.d/10-generate-certs.sh:ro\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/nginx.conf",
+      "content": "user  nginx;\n# Auto-size worker processes based on available CPU cores\nworker_processes  auto;\n\nerror_log  /var/log/nginx/error.log notice;\npid        /run/nginx.pid;\n\n# Raise RLIMIT_NOFILE so nginx can accept many concurrent connections without hitting FD caps\nworker_rlimit_nofile 131072;\n\n\n# Events: tune connection handling\nevents {\n    # From parameters: allow up to 8192 connections per worker\n    worker_connections  8192;\n    # Accept connections as they arrive; keep default accept behavior for stability under load\n    # multi_accept on;\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n\n    access_log  /var/log/nginx/access.log  main;\n\n    # Efficient file serving\n    sendfile        on;\n    #tcp_nopush     on;\n\n    # Base keepalive timeout. Overridden/tuned in conf.d/keepalive.conf\n    keepalive_timeout  65;\n\n    # Enable optional gzip in deployments that serve compressible content\n    #gzip  on;\n\n    # Load additional configuration (keepalive, TLS params, HTTPS server, etc.)\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/conf.d/keepalive.conf",
+      "content": "# Keepalive tuning (critical)\n# - keepalive_timeout: idle timeout for persistent connections\n# - keepalive_requests: max requests per connection before closing\n# - keepalive_time: absolute cap on connection lifetime\nkeepalive_timeout 30s;\nkeepalive_requests 1000;\nkeepalive_time 1h;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/conf.d/ssl_params.conf",
+      "content": "# TLS parameters (recommended)\n# Protocols and ciphers: TLSv1.3 + TLSv1.2 with AEAD ciphers only\nssl_protocols TLSv1.3 TLSv1.2;\nssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305';\nssl_prefer_server_ciphers off;\n\n# Sessions: cache for resumption, long timeout, disable tickets to avoid key reuse risks\nssl_session_cache shared:SSL:50m;\nssl_session_timeout 1d;\nssl_session_tickets off;\n\n# Elliptic curves preference (key exchange)\nssl_ecdh_curve X25519:P-256;\n\n# Reliable DNS for OCSP/resolvers; keep IPv6 off to avoid misconfigured stacks\nresolver 1.1.1.1 1.0.0.1 valid=300s ipv6=off;\nresolver_timeout 5s;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/conf.d/https_8443.conf",
+      "content": "# HTTPS listener on 8443 with OCSP stapling and HTTP/2 (recommended)\nserver {\n    # Enable TLS and HTTP/2 on 8443\n    listen 8443 ssl http2;\n    server_name _;\n\n    # Serve static content directly for benchmarks and simple checks\n    root /usr/share/nginx/html;\n    index index.html index.htm;\n\n    # OCSP stapling (relies on system CA store present in the image)\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n\n    # Load ECDSA primary cert with RSA fallback\n    include /etc/nginx/snippets/certs.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/snippets/certs.conf",
+      "content": "# Certificate bundle: ECDSA (P-256) primary with RSA fallback\nssl_certificate /etc/nginx/ssl/site-ecdsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-ecdsa.key;\nssl_certificate /etc/nginx/ssl/site-rsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-rsa.key;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/entrypoint/10-generate-certs.sh",
+      "content": "#!/bin/sh\nset -eu\n\nSSL_DIR=\"/etc/nginx/ssl\"\nmkdir -p \"$SSL_DIR\"\n\n# Ensure openssl CLI is available (install if missing)\nif ! command -v openssl >/dev/null 2>&1; then\n  if command -v apk >/dev/null 2>&1; then\n    apk add --no-cache openssl\n  elif command -v apt-get >/dev/null 2>&1; then\n    apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*\n  elif command -v microdnf >/dev/null 2>&1; then\n    microdnf install -y openssl && microdnf clean all\n  else\n    echo \"Error: openssl CLI not available and no package manager found.\" >&2\n    exit 1\n  fi\nfi\n\n# Generate ECDSA (P-256) key + self-signed certificate if not present\nif [ ! -s \"$SSL_DIR/site-ecdsa.key\" ] || [ ! -s \"$SSL_DIR/site-ecdsa-fullchain.pem\" ]; then\n  echo \"[nginx] Generating ECDSA (P-256) self-signed certificate for localhost...\"\n  openssl ecparam -genkey -name prime256v1 -noout -out \"$SSL_DIR/site-ecdsa.key\"\n  openssl req -new -x509 -sha256 \\\n    -key \"$SSL_DIR/site-ecdsa.key\" \\\n    -out \"$SSL_DIR/site-ecdsa-fullchain.pem\" \\\n    -days 3650 \\\n    -subj \"/CN=localhost\"\n  chmod 600 \"$SSL_DIR/site-ecdsa.key\"\nfi\n\n# Generate RSA (2048) key + self-signed certificate if not present\nif [ ! -s \"$SSL_DIR/site-rsa.key\" ] || [ ! -s \"$SSL_DIR/site-rsa-fullchain.pem\" ]; then\n  echo \"[nginx] Generating RSA (2048) self-signed certificate for localhost...\"\n  openssl genrsa -out \"$SSL_DIR/site-rsa.key\" 2048\n  openssl req -new -x509 -sha256 \\\n    -key \"$SSL_DIR/site-rsa.key\" \\\n    -out \"$SSL_DIR/site-rsa-fullchain.pem\" \\\n    -days 3650 \\\n    -subj \"/CN=localhost\"\n  chmod 600 \"$SSL_DIR/site-rsa.key\"\nfi\n\nexit 0\n",
+      "mode": "0755",
+      "owner": "root:root",
+      "backup": true
+    }
+  ]
+}
+
+============================================================
+FINAL_CONFIGURATION
+============================================================
+{
+  "meta": {
+    "run_id": "53cd13b5-4378-4ccd-b049-faaa2e1f17d6",
+    "timestamp": "2026-04-24T04:11:27.808262Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "nginx is a long-running web service and Docker is available; docker-compose offers isolated, reproducible, high-performance deployment while avoiding system package conflicts.",
+    "tool_type": "service"
+  },
+  "parameters": [
+    {
+      "name": "worker_processes",
+      "category": "critical",
+      "value": "auto",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_processes auto;"
+    },
+    {
+      "name": "worker_rlimit_nofile",
+      "category": "critical",
+      "value": 131072,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_rlimit_nofile 131072;"
+    },
+    {
+      "name": "worker_connections",
+      "category": "critical",
+      "value": 8192,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "events {\n    worker_connections 8192;\n}"
+    },
+    {
+      "name": "keepalive",
+      "category": "critical",
+      "value": "enabled (timeout=30s; requests=1000; time=1h)",
+      "location": "/etc/nginx/conf.d/keepalive.conf",
+      "format": "keepalive_timeout 30s;\nkeepalive_requests 1000;\nkeepalive_time 1h;"
+    },
+    {
+      "name": "tls",
+      "category": "recommended",
+      "value": "protocols TLSv1.3+TLSv1.2; AEAD ciphers; HTTP/2 on; session cache 50m; tickets off; X25519/P-256; resolvers set",
+      "location": "/etc/nginx/conf.d/ssl_params.conf",
+      "format": "http2 on;\nssl_protocols TLSv1.3 TLSv1.2;\nssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305';\nssl_prefer_server_ciphers off;\nssl_session_cache shared:SSL:50m;\nssl_session_timeout 1d;\nssl_session_tickets off;\nssl_ecdh_curve X25519:P-256;\nresolver 1.1.1.1 1.0.0.1 valid=300s ipv6=off;\nresolver_timeout 5s;"
+    },
+    {
+      "name": "tls",
+      "category": "recommended",
+      "value": "HTTPS listener on 8443 with OCSP stapling; includes external cert snippet",
+      "location": "/etc/nginx/conf.d/https_8443.conf",
+      "format": "server {\n    listen 8443 ssl;\n    server_name _;\n\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n\n    include /etc/nginx/snippets/certs.conf;\n}"
+    },
+    {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "value": "Serve ECDSA (P-256) with RSA fallback",
+      "location": "/etc/nginx/snippets/certs.conf",
+      "format": "ssl_certificate /etc/nginx/ssl/site-ecdsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-ecdsa.key;\nssl_certificate /etc/nginx/ssl/site-rsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-rsa.key;"
+    }
+  ],
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\nservices:\n  nginx:\n    image: nginx:alpine\n    container_name: nginx\n    restart: unless-stopped\n    ports:\n      - \"80:80\"\n      - \"8443:8443\"\n    environment:\n      # Silence verbose entrypoint logs from the official image\n      NGINX_ENTRYPOINT_QUIET_LOGS: \"1\"\n    volumes:\n      # Core configuration\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n      # Additional http-level tunings and server definitions\n      - ./conf.d/keepalive.conf:/etc/nginx/conf.d/keepalive.conf:ro\n      - ./conf.d/ssl_params.conf:/etc/nginx/conf.d/ssl_params.conf:ro\n      - ./conf.d/https_8443.conf:/etc/nginx/conf.d/https_8443.conf:ro\n      # Certificate snippet (referenced by the HTTPS server)\n      - ./snippets/certs.conf:/etc/nginx/snippets/certs.conf:ro\n      # Startup hook to generate self-signed ECDSA+RSA certs (no external deps)\n      - ./entrypoint/10-generate-certs.sh:/docker-entrypoint.d/10-generate-certs.sh:ro\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/nginx.conf",
+      "content": "user  nginx;\n# Auto-size worker processes based on available CPU cores\nworker_processes  auto;\n\nerror_log  /var/log/nginx/error.log notice;\npid        /run/nginx.pid;\n\n# Raise RLIMIT_NOFILE so nginx can accept many concurrent connections without hitting FD caps\nworker_rlimit_nofile 131072;\n\n\n# Events: tune connection handling\nevents {\n    # From parameters: allow up to 8192 connections per worker\n    worker_connections  8192;\n    # Accept connections as they arrive; keep default accept behavior for stability under load\n    # multi_accept on;\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n\n    access_log  /var/log/nginx/access.log  main;\n\n    # Efficient file serving\n    sendfile        on;\n    #tcp_nopush     on;\n\n    # Base keepalive timeout. Overridden/tuned in conf.d/keepalive.conf\n    keepalive_timeout  65;\n\n    # Enable optional gzip in deployments that serve compressible content\n    #gzip  on;\n\n    # Load additional configuration (keepalive, TLS params, HTTPS server, etc.)\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/conf.d/keepalive.conf",
+      "content": "# Keepalive tuning (critical)\n# - keepalive_timeout: idle timeout for persistent connections\n# - keepalive_requests: max requests per connection before closing\n# - keepalive_time: absolute cap on connection lifetime\nkeepalive_timeout 30s;\nkeepalive_requests 1000;\nkeepalive_time 1h;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/conf.d/ssl_params.conf",
+      "content": "# TLS parameters (recommended)\n# Protocols and ciphers: TLSv1.3 + TLSv1.2 with AEAD ciphers only\nssl_protocols TLSv1.3 TLSv1.2;\nssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305';\nssl_prefer_server_ciphers off;\n\n# Sessions: cache for resumption, long timeout, disable tickets to avoid key reuse risks\nssl_session_cache shared:SSL:50m;\nssl_session_timeout 1d;\nssl_session_tickets off;\n\n# Elliptic curves preference (key exchange)\nssl_ecdh_curve X25519:P-256;\n\n# Reliable DNS for OCSP/resolvers; keep IPv6 off to avoid misconfigured stacks\nresolver 1.1.1.1 1.0.0.1 valid=300s ipv6=off;\nresolver_timeout 5s;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/conf.d/https_8443.conf",
+      "content": "# HTTPS listener on 8443 with OCSP stapling and HTTP/2 (recommended)\nserver {\n    # Enable TLS and HTTP/2 on 8443\n    listen 8443 ssl http2;\n    server_name _;\n\n    # Serve static content directly for benchmarks and simple checks\n    root /usr/share/nginx/html;\n    index index.html index.htm;\n\n    # OCSP stapling (relies on system CA store present in the image)\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n\n    # Load ECDSA primary cert with RSA fallback\n    include /etc/nginx/snippets/certs.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/snippets/certs.conf",
+      "content": "# Certificate bundle: ECDSA (P-256) primary with RSA fallback\nssl_certificate /etc/nginx/ssl/site-ecdsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-ecdsa.key;\nssl_certificate /etc/nginx/ssl/site-rsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-rsa.key;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/entrypoint/10-generate-certs.sh",
+      "content": "#!/bin/sh\nset -eu\n\nSSL_DIR=\"/etc/nginx/ssl\"\nmkdir -p \"$SSL_DIR\"\n\n# Ensure openssl CLI is available (install if missing)\nif ! command -v openssl >/dev/null 2>&1; then\n  if command -v apk >/dev/null 2>&1; then\n    apk add --no-cache openssl\n  elif command -v apt-get >/dev/null 2>&1; then\n    apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*\n  elif command -v microdnf >/dev/null 2>&1; then\n    microdnf install -y openssl && microdnf clean all\n  else\n    echo \"Error: openssl CLI not available and no package manager found.\" >&2\n    exit 1\n  fi\nfi\n\n# Generate ECDSA (P-256) key + self-signed certificate if not present\nif [ ! -s \"$SSL_DIR/site-ecdsa.key\" ] || [ ! -s \"$SSL_DIR/site-ecdsa-fullchain.pem\" ]; then\n  echo \"[nginx] Generating ECDSA (P-256) self-signed certificate for localhost...\"\n  openssl ecparam -genkey -name prime256v1 -noout -out \"$SSL_DIR/site-ecdsa.key\"\n  openssl req -new -x509 -sha256 \\\n    -key \"$SSL_DIR/site-ecdsa.key\" \\\n    -out \"$SSL_DIR/site-ecdsa-fullchain.pem\" \\\n    -days 3650 \\\n    -subj \"/CN=localhost\"\n  chmod 600 \"$SSL_DIR/site-ecdsa.key\"\nfi\n\n# Generate RSA (2048) key + self-signed certificate if not present\nif [ ! -s \"$SSL_DIR/site-rsa.key\" ] || [ ! -s \"$SSL_DIR/site-rsa-fullchain.pem\" ]; then\n  echo \"[nginx] Generating RSA (2048) self-signed certificate for localhost...\"\n  openssl genrsa -out \"$SSL_DIR/site-rsa.key\" 2048\n  openssl req -new -x509 -sha256 \\\n    -key \"$SSL_DIR/site-rsa.key\" \\\n    -out \"$SSL_DIR/site-rsa-fullchain.pem\" \\\n    -days 3650 \\\n    -subj \"/CN=localhost\"\n  chmod 600 \"$SSL_DIR/site-rsa.key\"\nfi\n\nexit 0\n",
+      "mode": "0755",
+      "owner": "root:root",
+      "backup": true
+    }
+  ],
+  "steps": [],
+  "validation": {},
+  "rollback": {},
+  "_validation_errors": [
+    "nginx validation is missing a required HTTP 200 health check for the benchmark endpoint."
+  ]
+}

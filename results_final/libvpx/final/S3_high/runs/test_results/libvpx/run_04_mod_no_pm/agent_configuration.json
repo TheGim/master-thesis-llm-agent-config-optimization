@@ -1,0 +1,77 @@
+{
+  "meta": {
+    "run_id": "b67ba1a3-238d-4acf-9ea0-d4baed0c405a",
+    "timestamp": "2026-04-21T12:18:57.754125Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx is a CLI encoder/decoder; per rules CLI tools must be deployed bare-metal. Ubuntu 22.04 uses apt, and the plan specifies bare-metal.",
+    "tool_type": "cli"
+  },
+  "parameters": [
+    {
+      "name": "codec",
+      "category": "critical",
+      "value": "vp9",
+      "location": "command-line",
+      "format": "--codec vp9"
+    },
+    {
+      "name": "threads",
+      "category": "critical",
+      "value": 10,
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "row-mt",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--row-mt 1"
+    },
+    {
+      "name": "tile-columns",
+      "category": "recommended",
+      "value": 2,
+      "location": "command-line",
+      "format": "--tile-columns 2"
+    },
+    {
+      "name": "cpu-used",
+      "category": "recommended",
+      "value": "5",
+      "location": "command-line",
+      "format": "--cpu-used 5"
+    },
+    {
+      "name": "deadline",
+      "category": "recommended",
+      "value": "good",
+      "location": "command-line",
+      "format": "--deadline good"
+    },
+    {
+      "name": "tile-rows",
+      "category": "recommended",
+      "value": 0,
+      "location": "command-line",
+      "format": "--tile-rows 1"
+    },
+    {
+      "name": "lag-in-frames",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--lag-in-frames 0"
+    }
+  ],
+  "config_files": [],
+  "steps": [],
+  "validation": {},
+  "rollback": {}
+}

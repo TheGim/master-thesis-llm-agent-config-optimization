@@ -1,0 +1,160 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-20T21:10:10.723482Z",
+    "source_run_id": "5d60aa25-4520-4450-bef4-d952f9c9b229"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx is a codec library with optional on-demand tools (vpxenc/vpxdec); it is not a daemon and benefits from direct host CPU optimizations without container overhead.",
+    "prerequisites": [
+      "apt",
+      "libvpx7",
+      "libvpx-dev (if building against libvpx)",
+      "libvpx-tools (optional: vpxenc/vpxdec)",
+      "build-essential (if compiling from source)",
+      "nasm or yasm (if compiling from source)",
+      "pkg-config (if compiling from source)"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "--codec",
+        "proposed": "vp9",
+        "reason": "Enables VP9 features (row MT, tiles) for multi-core speed"
+      },
+      {
+        "name": "--threads",
+        "proposed": 12,
+        "reason": "Use all available logical CPUs"
+      },
+      {
+        "name": "--cpu-used",
+        "proposed": 8,
+        "reason": "Max speed setting in good mode"
+      },
+      {
+        "name": "--row-mt",
+        "proposed": 1,
+        "reason": "Row-based multithreading scales well across cores"
+      },
+      {
+        "name": "--tile-columns",
+        "proposed": 3,
+        "reason": "8 columns (2^3) to increase parallelism with acceptable overhead"
+      }
+    ],
+    "recommended": [
+      {
+        "name": "--deadline",
+        "proposed": "good",
+        "reason": "Faster than best while avoiding realtime compromises"
+      },
+      {
+        "name": "--lag-in-frames",
+        "proposed": 0,
+        "reason": "Disables lookahead to reduce CPU work and latency"
+      },
+      {
+        "name": "--static-thresh",
+        "proposed": 1000,
+        "reason": "Skips coding static blocks to speed up encoding"
+      },
+      {
+        "name": "--aq-mode",
+        "proposed": 0,
+        "reason": "Disables AQ to save compute for maximum speed"
+      },
+      {
+        "name": "--passes",
+        "proposed": 1,
+        "reason": "Single-pass avoids extra analysis for fastest throughput"
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "vpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.jsonl",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv (WSL2)",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Exact libvpx version installed (dpkg shows package present but binary scan did not find libvpx.so.7)",
+    "Whether libvpx-tools (vpxenc/vpxdec) are installed/required for CLI usage",
+    "Target content characteristics (resolution, frame rate, motion, complexity)",
+    "Target rate control mode and constraints (VBR/CBR/CQ), target bitrate or cq-level, and latency budget",
+    "Acceptable quality vs speed trade-offs (tolerance for artifacts/banding/blockiness)",
+    "Whether cpu-used=8 is intended with deadline=good (range/behavior may differ by libvpx version)",
+    "Intended keyframe strategy (kf-max-dist, scene-cut policy)",
+    "I/O paths (WSL2 Linux filesystem vs Windows-mounted /mnt/*) and storage throughput",
+    "Concurrency level (number of simultaneous encodes) and resource isolation needs",
+    "Thermal/power settings on host (governor/Windows power plan) impacting sustained turbo",
+    "Benefit of 12 threads vs fewer (e.g., 8–10) on this 6C/12T CPU with row-mt+tiles for target resolutions",
+    "Purpose of listeners on ports 80/443/8080 and potential interference"
+  ],
+  "risks": [
+    "WSL2/Hyper-V layer may introduce scheduling and I/O overhead versus true bare metal, reducing peak throughput",
+    "Prebuilt Ubuntu libvpx may lack -march=native/AVX2-optimized builds, leaving performance on the table",
+    "cpu-used=8 in deadline=good can severely reduce quality or be clamped/undefined depending on version",
+    "Over-parallelization with --threads=12, --row-mt=1, --tile-columns=3 may cause overhead/cache thrash, hurting FPS on 1080p or smaller content",
+    "Too many tiles (8) reduce compression efficiency and can degrade quality for limited speed gain",
+    "lag-in-frames=0 disables lookahead, risking unstable rate control and visible quality swings",
+    "aq-mode=0 can cause banding/flat areas and poor perceptual quality at the same bitrate",
+    "static-thresh=1000 may skip subtle motion, causing artifacts in low-texture moving scenes",
+    "Unknown port listeners may occasionally consume CPU and impact encode determinism/throughput",
+    "Potential thermal throttling under sustained AVX2 load in WSL2 if host power/thermal limits are conservative",
+    "Encoding to Windows-mounted paths (/mnt/*) can severely degrade I/O performance in WSL2",
+    "If libvpx-tools not installed, CLI encoding (vpxenc) is unavailable",
+    "Non-deterministic outputs with high multithreading (row-mt/tiles) may hinder reproducibility",
+    "Swap activity under high concurrency could lead to dramatic slowdowns"
+  ],
+  "next_steps": [
+    "Verify versions and availability: dpkg -l libvpx7; ldconfig -p | grep vpx; vpxenc --version (after installing tools)",
+    "Install required tools/deps: apt-get install -y libvpx-tools libvpx-dev nasm build-essential pkg-config",
+    "Benchmark on representative clips at target resolutions with proposed flags; record FPS/CPU/quality (PSNR/SSIM/VMAF)",
+    "Compare threading/tiling: test --threads {8,10,12} and --tile-columns {2,3} with --row-mt=1",
+    "Validate cpu-used range for installed libvpx; if needed, adjust to 6 (good mode typical) or switch to deadline=realtime if truly latency-focused",
+    "Evaluate enabling AQ (aq-mode=1 or 3) and reducing static-thresh for better perceptual quality; measure speed impact",
+    "Test lag-in-frames values (e.g., 16–32) if latency budget allows; otherwise tune rate control accordingly",
+    "Set explicit rate control: choose --end-usage=cq or vbr/cbr and define --cq-level or --target-bitrate; set keyframe interval (e.g., --kf-max-dist 240)",
+    "Ensure I/O uses WSL2 ext4 VHD (not /mnt/*); prefetch inputs and write outputs to Linux filesystem",
+    "Profile CPU behavior (perf stat, turbostat) and set host to High Performance/Ultimate Performance power plan",
+    "Check and remediate port listeners: ss -tulpn; ensure they don’t contend for CPU",
+    "If max performance required, build libvpx from source with nasm and -O3 -march=native; confirm AVX2 paths enabled",
+    "Establish concurrency policy and core pinning (taskset/cgroups) to avoid oversubscription with other workloads",
+    "Create a tuning matrix and acceptance criteria (FPS target, quality metrics, bitrate conformance)",
+    "Automate a regression test harness to catch performance or quality drift after changes",
+    "Reassess running under native Linux (non-WSL) if WSL2 overhead materially impacts goals"
+  ]
+}

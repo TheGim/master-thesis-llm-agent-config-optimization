@@ -1,0 +1,28 @@
+version: "3.8"
+
+services:
+  postgresql:
+    image: postgres:15
+    container_name: postgresql
+    restart: unless-stopped
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf
+    environment:
+      POSTGRES_PASSWORD: "s3cureP0stgres!2026"
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./data:/var/lib/postgresql/data
+      - ./logs/postgresql:/var/log/postgresql
+    sysctls:
+      net.core.somaxconn: "4096"
+      net.ipv4.tcp_max_syn_backlog: "4096"
+      net.ipv4.tcp_keepalive_time: "120"
+      vm.swappiness: "1"
+      vm.dirty_background_ratio: "5"
+      vm.dirty_ratio: "10"
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    cpuset: "0-11"

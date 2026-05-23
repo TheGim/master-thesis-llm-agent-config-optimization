@@ -1,0 +1,153 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T03:23:00.524852Z",
+    "source_run_id": "d2fe5bde-2edf-496f-97cb-c3a9960105cf"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx is a command-line encoder/decoder (vpxenc/vpxdec) that runs on-demand; bare-metal avoids container overhead for maximum performance.",
+    "prerequisites": [
+      "vpx-tools",
+      "build-essential",
+      "nasm",
+      "yasm",
+      "pkg-config"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "--threads",
+        "proposed": 12,
+        "reason": "Match available logical CPUs to maximize parallelism on this 12-thread system."
+      },
+      {
+        "name": "--cpu-used",
+        "proposed": 8,
+        "reason": "Fastest VP9 speed preset for maximum throughput."
+      },
+      {
+        "name": "--row-mt",
+        "proposed": 1,
+        "reason": "Enable row-based multi-threading to scale better across many cores with high speed presets."
+      },
+      {
+        "name": "--tile-columns",
+        "proposed": 4,
+        "reason": "Expose up to 16 tile columns to keep 12 threads busy and increase encoding parallelism."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "--tile-rows",
+        "proposed": 1,
+        "reason": "Adds vertical tiling for additional parallelism on taller frames with minimal overhead."
+      },
+      {
+        "name": "--passes",
+        "proposed": 1,
+        "reason": "Single-pass avoids second-pass analysis for maximum speed."
+      },
+      {
+        "name": "--deadline",
+        "proposed": "good",
+        "reason": "Throughput-oriented mode with better efficiency than realtime while remaining fast at high --cpu-used."
+      },
+      {
+        "name": "--auto-alt-ref",
+        "proposed": 0,
+        "reason": "Disable alt-ref generation to reduce lookahead computation for higher throughput."
+      },
+      {
+        "name": "--lag-in-frames",
+        "proposed": 0,
+        "reason": "Eliminates encoder lookahead to minimize work and latency; fastest operation."
+      },
+      {
+        "name": "--static-thresh",
+        "proposed": 500,
+        "reason": "Increase skip threshold to reduce motion search on static blocks for speed."
+      },
+      {
+        "name": "--sb-size",
+        "proposed": 64,
+        "reason": "Use 64x64 superblocks (fastest path on modern CPUs)."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "vpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.log",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Is WSL2 acceptable for the 'bare-metal' performance goal, or is native Linux required?",
+    "Is vpxenc installed and working? Discovery shows detect_cmd failed for 'vpxenc --version'.",
+    "Exact libvpx/vpxenc version in use (repo builds vs custom build) and whether AVX2-optimized paths are enabled.",
+    "Target codec (VP9 vs VP8), input resolutions/frame rates, and desired rate control (CQ/CRF, VBR, or CBR).",
+    "Quality/latency tolerances: is disabling alt-ref and setting lag-in-frames=0 acceptable for the workload?",
+    "Compatibility of --cpu-used=8 with --deadline=good on the installed vpxenc (good mode may cap at ~5).",
+    "Validity of --sb-size for VP9 in vpxenc (likely unsupported/ignored).",
+    "I/O paths for input/output (encoding to /mnt/c or other Windows mounts will hurt throughput in WSL2).",
+    "Background workload policy (current system shows heavy stress-ng load) and whether dedicated cores/time can be ensured.",
+    "Need to build from source with nasm for best performance versus using the distro package."
+  ],
+  "risks": [
+    "Not actually bare-metal: running under WSL2/Hyper-V may reduce CPU and I/O performance and add variability.",
+    "vpxenc detection failed; PATH or package (vpx-tools) might be missing or mismatched, blocking operation.",
+    "Parameter mismatch: --cpu-used=8 with --deadline=good may be clamped or behave unexpectedly; fastest presets are typically for realtime mode.",
+    "Invalid/unsupported option: --sb-size is not applicable to VP9 in vpxenc and may cause errors.",
+    "Aggressive tiling (tile-columns=4 => 16 tiles) and tile-rows=1 can significantly degrade compression efficiency, especially at lower resolutions.",
+    "Over-parallelization (--threads=12 with row-mt and many tiles) can cause diminishing returns and scheduling overhead under WSL2.",
+    "Disabling alt-ref and setting lag-in-frames=0 will reduce quality and coding efficiency; risk of visible artifacts and unstable rate control.",
+    "Running heavy background workloads (stress-ng) will skew performance and reduce throughput.",
+    "WSL2 filesystem I/O to Windows-mounted paths (/mnt/*) is slow; can bottleneck encode throughput.",
+    "Possible thermal throttling under sustained 12-thread load on i7-8086K, affecting consistency.",
+    "Unknown listeners on ports 80/443/8080 could indicate services competing for resources or security exposure."
+  ],
+  "next_steps": [
+    "Ensure vpxenc is installed and on PATH: sudo apt-get update && sudo apt-get install -y vpx-tools; then run 'vpxenc --version' and 'vpxenc --help' to confirm options/ranges.",
+    "Validate option support: remove '--sb-size', confirm allowed '--cpu-used' for 'good' mode; if speed 8 is required, switch to '--deadline=rt' or accept a lower value in 'good'.",
+    "Decide codec, resolution, and rate control: pick --end-usage=cq with --cq-level or set --target-bitrate to match requirements.",
+    "Tune parallelism: start with --row-mt=1, --tile-columns=3 (8 tiles), --tile-rows=0, --threads=12; benchmark and adjust based on resolution and scaling.",
+    "Re-evaluate quality-speed trade-offs: test with '--auto-alt-ref=1 --lag-in-frames=16' versus proposed 0/0 to quantify quality and throughput impact.",
+    "Eliminate background load and set Windows power plan to High Performance; run encodes on the WSL2 ext4 filesystem (e.g., /home) not /mnt/*.",
+    "Benchmark a representative clip: record fps, CPU utilization, and encode quality metrics; iterate tiles/threads/cpu-used based on results.",
+    "If performance is insufficient, build libvpx from source with nasm: sudo apt-get install -y build-essential nasm pkg-config; configure with '--as=nasm --enable-vp9-highbitdepth --enable-runtime-cpu-detect' and compare against repo build.",
+    "Investigate open ports: use 'ss -lptn' or 'sudo lsof -i :80,:443,:8080' to identify listeners; stop unnecessary services to reduce contention.",
+    "Monitor for throttling and stability during long runs; ensure adequate cooling and consistent clock speeds.",
+    "Document a final preset per content class (e.g., 1080p vs 4K) and automate invocation scripts; include sanity checks for unsupported flags."
+  ]
+}

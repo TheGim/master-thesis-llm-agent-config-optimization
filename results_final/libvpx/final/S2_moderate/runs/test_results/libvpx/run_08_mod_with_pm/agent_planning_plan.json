@@ -1,0 +1,156 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T07:39:39.691112Z",
+    "source_run_id": "90d7e067-0ca3-4f69-9c51-bdd01a56dba6"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx (vpxenc) is a command-line encoder run on-demand; for high performance, bare-metal avoids container overhead.",
+    "prerequisites": [
+      "libvpx-tools",
+      "libvpx7",
+      "build-essential",
+      "nasm",
+      "pkg-config",
+      "git"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable the slowest quality mode; favors faster encode for high-performance"
+      }
+    ],
+    "recommended": [
+      {
+        "name": "threads",
+        "proposed": 12,
+        "reason": "Match available logical CPUs (12) to maximize parallel encoding throughput"
+      },
+      {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable column tiling to increase parallelism and better utilize threads"
+      },
+      {
+        "name": "rowTiling",
+        "proposed": 1,
+        "reason": "Enable row tiling to further improve multi-threaded scalability"
+      },
+      {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Disable noise reduction to reduce filtering overhead and speed up encoding"
+      },
+      {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Disable temporal filtering window for faster processing"
+      },
+      {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "Use single-pass encoding to minimize compute time"
+      },
+      {
+        "name": "constantBitrate",
+        "proposed": 0,
+        "reason": "Prefer VBR to reduce rate-control overhead and improve speed"
+      },
+      {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Avoid dynamic resizing analysis to keep a fast, fixed-resolution encode"
+      },
+      {
+        "name": "noAltRef",
+        "proposed": 1,
+        "reason": "Disable alternate reference frames to cut temporal filtering cost for speed"
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "vpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.log",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Target codec (VP8 vs VP9) and profile/bit-depth requirements",
+    "Exact quality/bitrate targets and constraints (e.g., max bitrate, latency tolerance)",
+    "Whether single-pass VBR is acceptable or if CBR/two-pass is required for delivery compliance",
+    "Intended mapping of proposed params to vpxenc flags (e.g., columnTiling/rowTiling -> --tile-columns/--tile-rows exponents, bestQuality -> --deadline/--cpu-used)",
+    "Acceptance of quality loss from disabling alt-ref/arnr and using fastest presets",
+    "Planned input/output locations (WSL2 ext4 filesystem vs /mnt/<drive>) and I/O throughput needs",
+    "Whether row multi-threading (--row-mt) should be enabled",
+    "Target resolutions/frame rates (1080p, 4K, etc.) and expected concurrent encodes",
+    "Need for deterministic bitrate/latency (live vs VOD)",
+    "Whether building libvpx from source with AVX2-tuned flags is acceptable vs distro packages",
+    "Reason for open listeners on ports 80/443/8080 and whether they are required",
+    "Why vpxenc --version detection failed (PATH, missing libvpx-tools, broken binary)"
+  ],
+  "risks": [
+    "vpxenc not detected (detect_cmd failed) despite package/binary flags; may indicate missing libvpx-tools, PATH issues, or broken install",
+    "WSL2 (Hyper-V) is not true bare-metal; potential performance overhead and variable scheduling vs native Linux",
+    "Heavy current system load (stress-ng) will contend with encoding and distort performance measurements",
+    "Encoding to/from Windows-mounted paths (/mnt/...) in WSL2 can be significantly slower than WSL ext4, reducing throughput",
+    "Proposed tiling values (columnTiling=1, rowTiling=1) create only 4 tiles and may underutilize 12 threads; also tile values are exponents, not counts",
+    "Parameter names may not map to vpxenc flags; misconfiguration could silently fall back to defaults",
+    "Disabling alt-ref/arnr and temporal filtering can severely degrade quality at low bitrates",
+    "Single-pass VBR can cause bitrate spikes and inconsistent quality; may violate delivery caps",
+    "If --row-mt is not enabled, thread scaling is limited and throughput may be lower than expected",
+    "Ubuntu 22.04 libvpx7 may lack the latest performance improvements or optimal build flags for AVX2",
+    "Thermal throttling under sustained load can reduce sustained encode FPS",
+    "Swap only 4GB; multiple concurrent encodes may increase memory pressure and risk OOM/thrashing",
+    "Open listeners on 80/443/8080 from unknown processes present security and resource-consumption risks",
+    "Docker installed; background services may consume resources or bind ports unexpectedly, affecting predictability"
+  ],
+  "next_steps": [
+    "Install/verify CLI: sudo apt-get update && sudo apt-get install -y libvpx-tools; then run: which vpxenc && vpxenc --version && ldd $(which vpxenc)",
+    "Confirm codec and goals (VP9 assumed). Define target resolution(s), fps, bitrate/CRF, latency, and quality acceptance criteria",
+    "Adopt clear vpxenc flags: e.g., --codec=vp9 --threads=12 --row-mt=1 --tile-columns=2 --tile-rows=1 (8 tiles) or --tile-columns=3 --tile-rows=1 (16 tiles) to better feed 12 threads",
+    "Use fast preset explicitly: --cpu-used=8 and set --deadline=good (avoid best). For speed-focused VBR, prefer --end-usage=cq --cq-level=<target> (e.g., 28–36) instead of strict CBR",
+    "If lowest latency is required, add --lag-in-frames=0; otherwise consider modest lag and alt-ref for quality if acceptable",
+    "Benchmark on representative clips (1080p/4K) from WSL ext4 (not /mnt/*). Record FPS, bitrate, and quality metrics (VMAF/SSIM) to validate settings",
+    "Ensure a quiet system during tests: stop stress tools, renice/ionice the encoder, and avoid concurrent heavy workloads",
+    "Audit open ports and unknown services: sudo ss -lntp; disable/stop unneeded daemons to reduce attack surface and resource contention",
+    "Optimize WSL2 environment: store inputs/outputs in the WSL ext4 VHD, set Windows power plan to High Performance, avoid real-time AV scanning of WSL paths",
+    "Monitor thermals and frequency (e.g., via Windows tools) to ensure no throttling; adjust cooling/power settings if needed",
+    "Validate AVX2/assembly usage by ensuring distro libvpx is built with runtime CPU detection; if insufficient, consider building libvpx from source with NASM and -march=native",
+    "Stress-test concurrency (N parallel encodes) to confirm memory footprint and stability; expand swap if needed and set reasonable per-job limits",
+    "Document final, validated vpxenc command templates and integrate into scripts; include safeguards for input/output paths and resource pinning",
+    "Reassess disabling alt-ref/arnr after initial benchmarks; re-enable if quality requirements are not met",
+    "Keep system updated (kernel, libvpx) and re-run microbenchmarks after changes to detect regressions"
+  ]
+}

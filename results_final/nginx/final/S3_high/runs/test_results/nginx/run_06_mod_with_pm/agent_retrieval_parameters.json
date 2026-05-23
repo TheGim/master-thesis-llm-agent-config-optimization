@@ -1,0 +1,101 @@
+{
+  "meta": {
+    "run_id": "ebc87b72-1e2e-4617-9376-42c9776b465c",
+    "timestamp": "2026-04-24T02:52:43.623685Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_06_mod_with_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_06_mod_with_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "keepalive": {
+      "name": "keepalive",
+      "category": "critical",
+      "plan_entry": {
+        "name": "keepalive",
+        "proposed": 1,
+        "reason": "Enable HTTP keep-alive to reuse connections and cut TCP/TLS handshakes; aligns with planned 30s keepalive and 16GB RAM can sustain many idle sockets under high concurrency."
+      },
+      "queries": [
+        "site:nginx.org keepalive_timeout keepalive_requests directive",
+        "site:nginx.org upstream keepalive directive"
+      ],
+      "summary": {
+        "name": "keepalive",
+        "category": "critical",
+        "summary": "Upstream keepalive: caches a configurable number of idle persistent connections per worker to each upstream server for reuse. Reduces TCP/TLS handshakes, cuts latency and CPU, improves throughput and energy efficiency under load. Does not control client-side keep-alive.",
+        "guidance": "Set in the upstream{} block to match expected concurrent upstream requests per worker per peer. For high-performance, start with 64–256 (or higher if concurrency and RAM allow) rather than 1. Ensure proxy_http_version 1.1 and proxy_set_header Connection \"\" so upstreams allow reuse. Tune alongside keepalive_requests and keepalive_time to cap lifetime/requests per connection and prevent unbounded memory growth; align timeouts with upstream servers’ own keep-alive/idle timeouts. Verify worker_connections, worker_rlimit_nofile, and OS fd limits comfortably exceed the total of active+idle sockets. Monitor 5xx/connection resets and adjust keepalive_time downward if upstreams drop idles sooner (especially behind load balancers/NAT) and enable proxy_next_upstream for robustness. TLS upstreams benefit most; expect notable CPU and tail-latency gains.",
+        "risks": [
+          "Excessive idle sockets can exhaust file descriptors and memory, degrading performance or causing accept failures",
+          "Upstreams that drop idle connections sooner can cause sporadic 502/connection resets if keepalive_time is too long",
+          "Very high values can bias reuse toward a subset of peers under low concurrency, harming load distribution",
+          "Mismatched HTTP versions or Connection: close from upstream will negate reuse and waste resources",
+          "Long-lived connections can mask DNS/backend changes until pools drain, delaying failover or rebalancing"
+        ],
+        "confidence": "high"
+      }
+    },
+    "tls": {
+      "name": "tls",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "tls",
+        "proposed": 1,
+        "reason": "Plan uses port 8443; enable TLS with modern ciphers and session resumption to maximize throughput on CPUs with AES-NI/AVX2 while keeping latency low."
+      },
+      "queries": [
+        "site:nginx.org ssl_ciphers ssl_protocols nginx configuration",
+        "site:nginx.org nginx ECDSA RSA dual certificate configuration",
+        "site:nginx.org ssl_session_cache ssl_session_tickets ssl_session_ticket_key",
+        "site:nginx.org ssl_stapling OCSP nginx",
+        "site:nginx.org http2 listen directive nginx",
+        "site:nginx.org http3 QUIC configuration nginx",
+        "site:letsencrypt.org DNS-01 challenge documentation",
+        "site:letsencrypt.org ALPN-01 challenge port 443 requirement"
+      ],
+      "summary": {
+        "name": "tls",
+        "category": "recommended",
+        "summary": "Enable and tune TLS for nginx (e.g., on port 8443) using modern protocols/ciphers, session resumption, and HTTP/2/QUIC to maximize throughput on AES-NI/AVX2 CPUs while keeping latency and CPU/energy use low.",
+        "guidance": "- Listen and protocols: use listen 8443 ssl; enable HTTP/2 via the http2 directive (the listen http2 parameter is deprecated) and optionally QUIC/HTTP/3 via listen ... quic on the UDP socket if applicable.\n- Protocols placement: due to SNI processing order, set ssl_protocols (e.g., TLSv1.3 TLSv1.2) only in the default server block to ensure expected negotiation before name-based selection.\n- Cipher suites: prefer AES-GCM on AES-NI hardware with CHACHA20-POLY1305 as fallback for devices without AES acceleration. Example: ssl_ciphersuites TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256; and for TLS 1.2 ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305; set ssl_prefer_server_ciphers on; use ssl_ecdh_curve X25519:prime256v1.\n- Session resumption: enable a shared cache and long enough timeout (ssl_session_cache shared:SSL:50m; ssl_session_timeout 1d) and keep session tickets on with regular key rotation (ssl_session_ticket_key) to reduce handshake CPU and latency; when proxying to HTTPS upstreams, keep proxy_ssl_session_reuse on for throughput.\n- Stapling: enable OCSP stapling (ssl_stapling on; ssl_stapling_verify on) with a working resolver and complete CA chain to cut client validation latency.\n- Certificates: prefer ECDSA certs for performance and optionally offer dual RSA+ECDSA for broad client compatibility.\n- Optional: 0-RTT (ssl_early_data on) can cut latency but only allow idempotent endpoints; measure for replay-safety.\n- Validate with load tests (TLS handshakes/sec, CPU utilization, tail latency) and monitor logs for TLS alerts or digest check messages.",
+        "risks": [
+          "Placing ssl_protocols in a non-default server can lead to unexpected protocol negotiation due to SNI-stage ordering (set it only in the default server).",
+          "When proxying to HTTPS upstreams, TLS session reuse can trigger 'digest check failed' errors with some backends; disable proxy_ssl_session_reuse if observed.",
+          "Enabling weak protocols/ciphers (e.g., TLS 1.0/1.1 or non-AEAD suites) increases attack surface and may force slower cipher paths.",
+          "Not rotating or securing session ticket keys enables cross-session tracking and can compromise confidentiality if keys leak.",
+          "Enabling 0-RTT (early data) permits replay of idempotent requests; misuse can cause state-changing replays.",
+          "Using deprecated listen http2 parameter or misconfiguring QUIC/HTTP/3 (separate UDP listen) can break ALPN/negotiation and waste resources."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "ecdsaCertificate": {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "ecdsaCertificate",
+        "proposed": 1,
+        "reason": "Prefer ECDSA certs for smaller keys and faster handshakes vs RSA; modern clients and CPU capabilities (AES-NI/AVX2) favor ECDSA for lower CPU per request."
+      },
+      "queries": [
+        "site:nginx.org nginx ECDSA RSA dual certificate configuration",
+        "site:nginx.org ssl_stapling OCSP nginx"
+      ],
+      "summary": {
+        "name": "ecdsaCertificate",
+        "category": "recommended",
+        "summary": "Serve an ECDSA TLS server certificate in nginx to reduce handshake CPU, latency, and packet size versus RSA. Best for high‑performance sites; can be paired with RSA for broad client compatibility.",
+        "guidance": "Obtain an ECDSA certificate and key (P-256/prime256v1 recommended; P-384 optional) from your CA. Configure the server block with the ECDSA ssl_certificate and ssl_certificate_key; for maximum compatibility, also include an RSA certificate/key in the same server block so nginx selects based on client capabilities. Use modern TLS only (TLSv1.2 and TLSv1.3, preferably TLSv1.3). Optimize key exchange with ssl_ecdh_curve set to X25519:secp256r1. Prefer P-256 for best speed; use P-384 only if required by policy. Ensure OpenSSL 1.1.1+ and nginx 1.11.0+ for dual-cert auto-selection. Enable session resumption (tickets or state) and OCSP stapling to reduce repeat handshake costs. Reload nginx and verify negotiation with tools like openssl s_client or testssl.sh.",
+        "risks": [
+          "Legacy clients (e.g., very old browsers/Java/OpenSSL) that do not support ECDSA will fail if no RSA certificate is also configured.",
+          "Curve/key mismatch or incorrect certificate chain can cause handshake failures and outages.",
+          "Choosing only P-384 may increase CPU cost versus P-256 and reduce throughput.",
+          "Older OpenSSL/nginx versions may not support dual RSA+ECDSA selection, leading to unexpected certificate choice.",
+          "Misconfigured ssl_ecdh_curve (omitting X25519/secp256r1) can degrade performance on modern clients.",
+          "Hardware security modules or accelerators may lack ECDSA offload, changing expected performance characteristics."
+        ],
+        "confidence": "low"
+      }
+    }
+  }
+}

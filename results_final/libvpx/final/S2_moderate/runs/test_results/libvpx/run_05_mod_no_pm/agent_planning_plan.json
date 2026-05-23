@@ -1,0 +1,173 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T04:40:17.306759Z",
+    "source_run_id": "e1702a20-79f8-472d-8937-3dbad674d760"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx (vpxenc/vpxdec) is an on-demand CLI encoder; running directly on the host avoids container overhead and ensures full use of CPU SIMD (e.g., AVX2) for maximum performance.",
+    "prerequisites": [
+      "libvpx-tools",
+      "libvpx7",
+      "build-essential",
+      "nasm",
+      "libvpx-dev",
+      "pkg-config",
+      "git"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "--threads",
+        "proposed": 12,
+        "reason": "Matches 12 logical CPUs to maximize parallelism"
+      },
+      {
+        "name": "--row-mt",
+        "proposed": 1,
+        "reason": "Enable VP9 row-based multi-threading for much better core utilization"
+      },
+      {
+        "name": "--tile-columns",
+        "proposed": 2,
+        "reason": "Creates 2^2=4 columns for safe, broad parallelism across resolutions; combines well with row-mt"
+      },
+      {
+        "name": "--cpu-used",
+        "proposed": 8,
+        "reason": "Highest-speed setting in VP9 'good' mode; large speed gain with acceptable quality trade-off"
+      },
+      {
+        "name": "--passes",
+        "proposed": 1,
+        "reason": "Single-pass to avoid analysis overhead; maximizes throughput"
+      },
+      {
+        "name": "--deadline",
+        "proposed": "good",
+        "reason": "Faster than 'best' while avoiding the extreme quality loss of real-time mode"
+      }
+    ],
+    "recommended": [
+      {
+        "name": "--codec",
+        "proposed": "vp9",
+        "reason": "Use VP9 for modern compression; if absolute maximum speed with lower compression is acceptable, use 'vp8'"
+      },
+      {
+        "name": "--tile-rows",
+        "proposed": 0,
+        "reason": "Avoid extra row tiling; row-mt already provides fine-grained parallelism"
+      },
+      {
+        "name": "--end-usage",
+        "proposed": "cq",
+        "reason": "Constant-quality mode is simpler than VBR/CBR and avoids two-pass rate-control cost"
+      },
+      {
+        "name": "--cq-level",
+        "proposed": 32,
+        "reason": "Good default for high-speed encoding; adjust ~28–36 based on desired quality/bitrate"
+      },
+      {
+        "name": "--aq-mode",
+        "proposed": 1,
+        "reason": "Variance AQ helps stabilize visual quality with minimal performance impact"
+      },
+      {
+        "name": "--lag-in-frames",
+        "proposed": 0,
+        "reason": "Eliminates lookahead to reduce latency and some compute for maximum throughput"
+      },
+      {
+        "name": "--cpu-used",
+        "proposed": 9,
+        "reason": "If using --deadline=rt (real-time), 9 is the fastest VP9 setting for lowest latency"
+      },
+      {
+        "name": "--deadline",
+        "proposed": "rt",
+        "reason": "Optional real-time mode for the highest speed and lowest latency at significant quality trade-off"
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "vpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.log",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv (WSL2 kernel 6.6.87.2-microsoft-standard-WSL2)",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Exact vpxenc/libvpx version and build flags (AVX2, row-mt, runtime CPU detect) on this host",
+    "Whether encoding will run on WSL ext4 filesystem or on /mnt/* (Windows) paths",
+    "Target content characteristics (resolution, frame rate, bit depth) and quality/bitrate constraints",
+    "Acceptance of single-pass constant-quality (cq) vs need for 2-pass VBR/CBR",
+    "Latency requirements (deadline=good vs deadline=rt)",
+    "Optimal thread count for this CPU under WSL2 (12 with SMT vs fewer for better turbo)",
+    "Whether distro package performance is sufficient or source build is required",
+    "Input pipeline and potential decode bottlenecks (raw/y4m vs ffmpeg pipe)",
+    "Thermal headroom and Windows power plan settings affecting sustained clocks",
+    "Reason for open ports 80/443/8080 and which services own them",
+    "Storage throughput and contention on underlying disk/NVMe",
+    "WSL2 resource limits set via .wslconfig (processors, memory)"
+  ],
+  "risks": [
+    "WSL2 virtualization overhead and Windows scheduler interactions may reduce peak throughput vs native Linux",
+    "Slow I/O if reading/writing on /mnt/* (Windows filesystem) causing encoder stalls",
+    "Distro libvpx7 may be older/slower and miss newer optimizations",
+    "Threading/tiling configuration can lead to diminishing returns or context switching (row-mt + tiles + 12 threads)",
+    "Single-pass CQ with lag-in-frames=0 increases quality variability and may overshoot bitrate",
+    "deadline=rt with cpu-used=9 sacrifices substantial quality",
+    "Unexpected listeners on 80/443/8080 could indicate unwanted services and resource contention/security risk",
+    "Thermal throttling of i7-8086K under sustained load reduces performance",
+    "Concurrent workloads (e.g., stress-ng) will heavily contend for CPU and I/O",
+    "WSL2 memory reclamation by Windows may trigger OOM or performance variability despite 'unlimited' cgroups",
+    "Automation relying on 'vpxenc --version' will fail if that flag isn't supported by this build"
+  ],
+  "next_steps": [
+    "Verify encoder build: run 'vpxenc --help | head -n1' and 'dpkg -l | grep -E \"libvpx|vpxenc\"' to capture version/capabilities",
+    "Benchmark on representative 1080p and 4K clips: compare --threads {8,10,12}, --tile-columns {1,2,3}, --cpu-used {6,8} with --row-mt=1; record fps and quality (PSNR/SSIM/VMAF)",
+    "Ensure all I/O is on WSL ext4 (e.g., /home) not /mnt/*; measure disk throughput; use tmpfs for intermediates if needed",
+    "Eliminate contention: stop stress/load generators; set encoder affinity/priority (taskset/chrt/nice) during tests",
+    "Audit open ports: 'sudo ss -lptn | grep -E \":80|:443|:8080\"' and disable unnecessary services",
+    "Check thermals and power: set Windows High/Ultimate Performance plan; monitor temps (lm-sensors) and adjust threads if throttling",
+    "Decide latency mode: keep deadline=good for quality; if low latency required, switch to deadline=rt and retune CQ",
+    "If size/bitrate targets exist, evaluate 2-pass VBR vs 1-pass CQ and set --cq-level accordingly (≈28–36)",
+    "Consider source build for maximum speed (nasm >= 2.15, --enable-avx2 --enable-vp9-row-mt --enable-multithread --enable-runtime-cpu-detect); A/B vs distro package",
+    "Validate pipeline: if using ffmpeg piping, ensure decoder is not the bottleneck (use -threads, hwaccel if applicable)",
+    "Set WSL2 .wslconfig for dedicated resources (processors, memory) and restart WSL to apply",
+    "Implement reproducible CLI wrappers and logging (include detected version, settings, fps, output size/quality)"
+  ]
+}

@@ -1,0 +1,506 @@
+{
+  "meta": {
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "os": "ubuntu",
+    "version_hint": "22.04",
+    "timestamp": "2026-04-23T19:52:31.300310Z",
+    "source_run_id": "5f4372dc-39f1-4f2b-b24a-3687323b68cd"
+  },
+  "queries": [
+    {
+      "q": "site:nginx.org \"worker_processes\" auto nginx 1.26 documentation",
+      "tags": [
+        "nginx-directives",
+        "performance"
+      ],
+      "must_have": [
+        "worker_processes",
+        "auto",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "1.26",
+        "multi_accept",
+        "accept_mutex"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx events module epoll \"use\" directive",
+      "tags": [
+        "nginx-directives",
+        "events",
+        "performance"
+      ],
+      "must_have": [
+        "epoll",
+        "events",
+        "use"
+      ],
+      "nice_to_have": [
+        "nginx",
+        "multi_accept",
+        "accept_mutex"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx \"worker_connections\" directive events module",
+      "tags": [
+        "nginx-directives",
+        "events",
+        "scaling"
+      ],
+      "must_have": [
+        "worker_connections",
+        "events",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "limits",
+        "performance"
+      ]
+    },
+    {
+      "q": "site:nginx.org \"worker_rlimit_nofile\" nginx directive",
+      "tags": [
+        "nginx-directives",
+        "ulimits",
+        "performance"
+      ],
+      "must_have": [
+        "worker_rlimit_nofile",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "file descriptors",
+        "EMFILE"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx listen directive reuseport parameter",
+      "tags": [
+        "nginx-directives",
+        "networking",
+        "performance"
+      ],
+      "must_have": [
+        "listen",
+        "reuseport",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "backlog",
+        "accept_mutex"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx http core module sendfile aio threads tcp_nopush tcp_nodelay",
+      "tags": [
+        "nginx-directives",
+        "io",
+        "performance"
+      ],
+      "must_have": [
+        "aio",
+        "threads",
+        "sendfile"
+      ],
+      "nice_to_have": [
+        "tcp_nopush",
+        "tcp_nodelay",
+        "directio"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx http core keepalive_timeout keepalive_requests",
+      "tags": [
+        "nginx-directives",
+        "http",
+        "performance"
+      ],
+      "must_have": [
+        "keepalive_timeout",
+        "keepalive_requests",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "keepalive",
+        "connections"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx http gzip module gzip gzip_comp_level",
+      "tags": [
+        "nginx-directives",
+        "compression",
+        "performance"
+      ],
+      "must_have": [
+        "gzip",
+        "gzip_comp_level",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "compression",
+        "http"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx http core module open_file_cache open_file_cache_valid open_file_cache_min_uses",
+      "tags": [
+        "nginx-directives",
+        "caching",
+        "performance"
+      ],
+      "must_have": [
+        "open_file_cache",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "open_file_cache_valid",
+        "open_file_cache_min_uses"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx proxy_cache_path keys_zone max_size",
+      "tags": [
+        "nginx-directives",
+        "caching",
+        "performance"
+      ],
+      "must_have": [
+        "proxy_cache_path",
+        "keys_zone",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "max_size",
+        "inactive",
+        "levels"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx ssl_protocols ssl_session_cache ssl_session_timeout",
+      "tags": [
+        "nginx-directives",
+        "tls",
+        "security",
+        "performance"
+      ],
+      "must_have": [
+        "ssl_protocols",
+        "ssl_session_cache",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "ssl_session_timeout",
+        "TLSv1.3",
+        "TLSv1.2"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx http/2 configuration listen http2 directive",
+      "tags": [
+        "nginx-directives",
+        "http2",
+        "tls"
+      ],
+      "must_have": [
+        "http2",
+        "listen",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "ALPN",
+        "TLS"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx http stub_status module configuration",
+      "tags": [
+        "nginx-directives",
+        "observability",
+        "monitoring"
+      ],
+      "must_have": [
+        "stub_status",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "status",
+        "metrics"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx http core server_tokens off",
+      "tags": [
+        "nginx-directives",
+        "security"
+      ],
+      "must_have": [
+        "server_tokens",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "off",
+        "security"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx worker_shutdown_timeout directive",
+      "tags": [
+        "nginx-directives",
+        "lifecycle"
+      ],
+      "must_have": [
+        "worker_shutdown_timeout",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "graceful",
+        "stop"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx pid directive main context",
+      "tags": [
+        "nginx-directives",
+        "process"
+      ],
+      "must_have": [
+        "pid",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "main",
+        "run",
+        "nginx.pid"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose file services ulimits nofile example",
+      "tags": [
+        "docker-compose",
+        "ulimits",
+        "containers"
+      ],
+      "must_have": [
+        "ulimits",
+        "nofile",
+        "Compose"
+      ],
+      "nice_to_have": [
+        "soft",
+        "hard",
+        "example"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose file services sysctls",
+      "tags": [
+        "docker-compose",
+        "sysctl",
+        "containers"
+      ],
+      "must_have": [
+        "sysctls",
+        "Compose"
+      ],
+      "nice_to_have": [
+        "example",
+        "services"
+      ]
+    },
+    {
+      "q": "site:compose-spec.io resources limits memory Compose Specification",
+      "tags": [
+        "docker-compose",
+        "resources",
+        "memory"
+      ],
+      "must_have": [
+        "resources",
+        "limits",
+        "memory"
+      ],
+      "nice_to_have": [
+        "cpu",
+        "deploy"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose file healthcheck",
+      "tags": [
+        "docker-compose",
+        "healthcheck",
+        "containers"
+      ],
+      "must_have": [
+        "healthcheck",
+        "Compose"
+      ],
+      "nice_to_have": [
+        "interval",
+        "timeout",
+        "retries"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com configure logging driver options max-size max-file",
+      "tags": [
+        "docker",
+        "logging",
+        "operations"
+      ],
+      "must_have": [
+        "logging",
+        "max-size",
+        "max-file"
+      ],
+      "nice_to_have": [
+        "json-file",
+        "log-opts",
+        "rotation"
+      ]
+    },
+    {
+      "q": "site:hub.docker.com/_/nginx access_log error_log stdout stderr docker image",
+      "tags": [
+        "docker",
+        "nginx-image",
+        "logging"
+      ],
+      "must_have": [
+        "nginx",
+        "access_log",
+        "stdout"
+      ],
+      "nice_to_have": [
+        "error_log",
+        "Docker",
+        "image"
+      ]
+    },
+    {
+      "q": "site:man7.org Linux tcp man page tcp_max_syn_backlog ip_local_port_range somaxconn",
+      "tags": [
+        "kernel-docs",
+        "sysctl",
+        "networking"
+      ],
+      "must_have": [
+        "tcp_max_syn_backlog",
+        "ip_local_port_range"
+      ],
+      "nice_to_have": [
+        "somaxconn",
+        "TIME_WAIT"
+      ]
+    },
+    {
+      "q": "site:kernel.org tcp_tw_reuse deprecate removed Linux kernel",
+      "tags": [
+        "kernel-docs",
+        "sysctl",
+        "networking"
+      ],
+      "must_have": [
+        "tcp_tw_reuse",
+        "Linux"
+      ],
+      "nice_to_have": [
+        "deprecated",
+        "removed"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose file ports udp protocol mapping example",
+      "tags": [
+        "docker-compose",
+        "networking",
+        "udp"
+      ],
+      "must_have": [
+        "ports",
+        "udp",
+        "Compose"
+      ],
+      "nice_to_have": [
+        "protocol",
+        "example",
+        "8443"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com desktop windows WSL 2 performance best practices files",
+      "tags": [
+        "wsl2",
+        "docker-desktop",
+        "performance"
+      ],
+      "must_have": [
+        "WSL",
+        "performance",
+        "Docker Desktop"
+      ],
+      "nice_to_have": [
+        "bind mount",
+        "/mnt/c",
+        "filesystems"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx http_v3 module QUIC HTTP/3 configuration",
+      "tags": [
+        "nginx-directives",
+        "http3",
+        "quic",
+        "tls"
+      ],
+      "must_have": [
+        "http_v3",
+        "QUIC",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "HTTP/3",
+        "udp"
+      ]
+    },
+    {
+      "q": "site:nginx.com blog NGINX performance tuning high traffic",
+      "tags": [
+        "nginx-guides",
+        "performance",
+        "best-practices"
+      ],
+      "must_have": [
+        "NGINX",
+        "performance",
+        "tuning"
+      ],
+      "nice_to_have": [
+        "high traffic",
+        "guide",
+        "best practices"
+      ]
+    },
+    {
+      "q": "site:nginx.com blog reuseport accept_mutex tuning nginx listen backlog",
+      "tags": [
+        "nginx-guides",
+        "performance",
+        "networking"
+      ],
+      "must_have": [
+        "reuseport",
+        "accept_mutex",
+        "NGINX"
+      ],
+      "nice_to_have": [
+        "backlog",
+        "thundering herd"
+      ]
+    }
+  ]
+}

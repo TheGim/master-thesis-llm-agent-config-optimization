@@ -1,0 +1,228 @@
+{
+  "meta": {
+    "run_id": "911fb49d-be02-4472-9219-65bd34ee84df",
+    "timestamp": "2026-04-19T02:24:16.986220Z",
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_08_mod_with_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_08_mod_with_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "fsync": {
+      "name": "fsync",
+      "category": "critical",
+      "plan_entry": {
+        "name": "fsync",
+        "proposed": 0,
+        "reason": "Eliminates flush latency for maximum throughput; acceptable trade-off for a high-performance profile."
+      },
+      "queries": [
+        "PostgreSQL 16 fsync setting performance vs durability",
+        "WSL2 PostgreSQL storage performance avoid /mnt/c ext4"
+      ],
+      "summary": {
+        "name": "fsync",
+        "category": "critical",
+        "summary": "Controls whether PostgreSQL forces WAL and data file updates to durable storage. Default is on. Turning it off removes flush latency and can increase throughput, but sacrifices crash safety and data integrity.",
+        "guidance": "Keep fsync=on for all production systems; it is the primary guard against data loss and corruption after power loss or OS/storage crashes. For high-performance needs, prefer safer latency reducers: set synchronous_commit=off for selected workloads, use fast reliable storage (NVMe, RAID with battery-backed write cache), tune checkpoint_timeout and checkpoint_completion_target to smooth I/O, and consider wal_sync_method appropriate for your platform. Only consider fsync=off for throwaway/ephemeral benchmarking or rebuildable datasets where total data loss and on-disk corruption are acceptable; take frequent logical exports and be prepared to recreate the cluster. Ensure storage honors flush/barrier semantics and write caches are protected. Changing fsync requires superuser privileges and a configuration reload (SIGHUP).",
+        "risks": [
+          "Severe risk of irrecoverable data corruption and loss after power outage, kernel panic, or storage/controller failure.",
+          "Violates ACID durability; previously committed transactions may vanish and indexes/system catalogs may become inconsistent.",
+          "Backups or replicas may be unusable if corruption occurs; replication will not protect against local on-disk corruption.",
+          "In virtualized or cloud environments, weaker flush guarantees further amplify corruption risk when fsync is off.",
+          "Even with fsync on, misconfigured or lying storage (unsafe write caches, disabled barriers) can still cause loss; verify hardware/FS settings."
+        ],
+        "confidence": "high"
+      }
+    },
+    "synchronousCommit": {
+      "name": "synchronousCommit",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "synchronousCommit",
+        "proposed": 0,
+        "reason": "Asynchronous commits reduce transaction latency and increase throughput."
+      },
+      "queries": [
+        "PostgreSQL 16 synchronous_commit off effects throughput latency"
+      ],
+      "summary": {
+        "name": "synchronousCommit",
+        "category": "recommended",
+        "summary": "Controls whether COMMIT waits for WAL durability locally and/or on synchronous standbys. Setting it to off makes commits asynchronous, reducing latency and increasing throughput at the cost of potential data loss on crash or failover.",
+        "guidance": "For high-performance write-heavy workloads that can tolerate a small risk of recent transaction loss, set synchronous_commit = off globally or per session/transaction (e.g., SET LOCAL) to cut commit latency and increase throughput. If synchronous replication is configured but you still want fast commits, prefer synchronous_commit = local to keep local durability while not waiting for standbys; use on/remote_write/remote_apply only when stronger cross-node durability/visibility is required. This GUC is user-settable at session/transaction scope and can be set in postgresql.conf; reload (SIGHUP) for new sessions to pick up changes. Monitor transaction latency and WAL/flush behavior; consider enabling it only for bulk loads, queue-like, or cacheable/transient data. Note it can reduce fsync frequency, which may also lower I/O power use.",
+        "risks": [
+          "Recent committed transactions can be lost on server crash or power failure (durability weakened).",
+          "In synchronous replication setups, failover may promote a standby that has not received/applied recent commits, causing acknowledged transactions to vanish.",
+          "Application-level inconsistency if business logic assumes immediate durability or cross-node visibility.",
+          "Potentially larger replication lag and more WAL to catch up after crash or failover.",
+          "May mask underlying storage latency by pushing flush work to background, causing bursty I/O later."
+        ],
+        "confidence": "low"
+      }
+    },
+    "trackActivities": {
+      "name": "trackActivities",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "trackActivities",
+        "proposed": 0,
+        "reason": "Disables per-session activity tracking to cut executor overhead."
+      },
+      "queries": [
+        "PostgreSQL 16 track_activities overhead disable impact",
+        "PostgreSQL 16 track_counts autovacuum requirement"
+      ],
+      "summary": {
+        "name": "trackActivities",
+        "category": "recommended",
+        "summary": "Boolean that controls collection of per-session activity (e.g., current query text and related timestamps) for exposure via pg_stat_activity. Disabling reduces per-statement bookkeeping overhead.",
+        "guidance": "Default is on for observability. For high-performance, latency-sensitive workloads with strong alternative monitoring, consider setting track_activities = off to trim slight executor/backend overhead and reduce shared-memory updates. Prefer leaving it on in general-purpose or multi-tenant systems to preserve visibility into blockers and live queries. If you disable it, ensure compensating telemetry (e.g., pg_stat_statements, structured logging, client-side sampling) is in place; consider disabling only on replicas or batch-only nodes. Change requires a server reload (SIGHUP). Validate by benchmarking before/after under production-like load; expect small gains and slightly lower CPU/power usage.",
+        "risks": [
+          "Significantly reduced observability: pg_stat_activity will lack current query text and related timing, complicating troubleshooting and lock/blocker analysis.",
+          "Monitoring and APM tools that rely on pg_stat_activity may break or lose fidelity.",
+          "Longer incident resolution times (MTTR) can outweigh minor performance/energy gains.",
+          "Harder to satisfy auditing/compliance needs that require visibility into live statements."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "trackCounts": {
+      "name": "trackCounts",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "trackCounts",
+        "proposed": 0,
+        "reason": "Disables row/block statistics to reduce accounting overhead."
+      },
+      "queries": [
+        "PostgreSQL 16 track_activities overhead disable impact",
+        "PostgreSQL 16 track_counts autovacuum requirement"
+      ],
+      "summary": {
+        "name": "trackCounts",
+        "category": "recommended",
+        "summary": "Controls collection of per-table and index activity counts used by autovacuum and statistics views. Disabling may shave a small accounting overhead but removes the data autovacuum/analyze and monitoring rely on.",
+        "guidance": "For high-performance systems, keep this enabled (track_counts = on). The overhead is small, and in modern releases it is further reduced by shared-memory stats. Only consider turning it off temporarily for controlled, short-lived bulk loads or benchmarks, and immediately re-enable it afterward, followed by a manual VACUUM (FREEZE) and ANALYZE. Change it in postgresql.conf (track_counts) and reload the config; do not disable it in production as it undermines autovacuum and query planning hygiene.",
+        "risks": [
+          "Disables autovacuum and auto-analyze, leading to table/index bloat, poor query plans, higher latency, and increased disk/I/O usage.",
+          "Increases risk of transaction ID wraparound without regular manual vacuuming, potentially causing forced shutdown or data unavailability.",
+          "Removes visibility from pg_stat_* views, impairing monitoring and capacity planning.",
+          "Can increase WAL volume and replication lag on replicas due to accumulating dead tuples, wasting storage, I/O, and energy.",
+          "Negligible performance gains compared to significant robustness and maintenance losses."
+        ],
+        "confidence": "low"
+      }
+    },
+    "fullPageWrites": {
+      "name": "fullPageWrites",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "fullPageWrites",
+        "proposed": 0,
+        "reason": "Reduces WAL volume and write amplification for faster checkpoints."
+      },
+      "queries": [
+        "PostgreSQL 16 full_page_writes recommendation risks"
+      ],
+      "summary": {
+        "name": "fullPageWrites",
+        "category": "recommended",
+        "summary": "Controls whether PostgreSQL logs a full 8kB page image to WAL the first time a page is modified after each checkpoint. On (default) protects against torn-page corruption; Off reduces WAL volume and write amplification.",
+        "guidance": "For high-performance systems, keep this enabled unless your storage stack provably guarantees atomic writes at or above the PostgreSQL block size (typically 8kB) with power-loss protection. To cut WAL volume without sacrificing safety, prefer enabling wal_compression, increasing checkpoint_timeout and max_wal_size to reduce checkpoint frequency, and tuning checkpoint_completion_target to smooth I/O. Place WAL on fast, reliable storage. Monitor wal_fpi in pg_stat_wal to gauge full-page image overhead. Change can be applied with a configuration reload, but do so during maintenance and validate crash-recovery behavior before considering disabling.",
+        "risks": [
+          "Potential torn-page corruption after crash or power loss if disabled and storage is not truly atomic at 8kB.",
+          "Corruption may be unrecoverable from WAL alone, leading to longer downtime and possible restore from backup.",
+          "Data checksums only detect torn pages; they do not repair them, so disabling still risks outages.",
+          "Replication and recovery reliability can be impacted if the primary suffers page damage that WAL cannot fix.",
+          "Many filesystems, RAID controllers, and virtualized storage do not guarantee atomic 8kB writes despite cache or battery-backed units."
+        ],
+        "confidence": "high"
+      }
+    },
+    "workMem": {
+      "name": "workMem",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "workMem",
+        "proposed": 4096,
+        "reason": "Higher per-sort/hash memory leverages 16 GB RAM for in-memory operations."
+      },
+      "queries": [
+        "PostgreSQL 16 work_mem sizing per sort hash operations"
+      ],
+      "summary": {
+        "name": "workMem",
+        "category": "recommended",
+        "summary": "Per-operation memory for sorts, hash tables, and materialization. Larger values keep operations in RAM, reducing temp-file I/O and improving query latency/throughput; smaller values favor concurrency and memory safety.",
+        "guidance": "General: workMem applies per sort/hash/materialize node, per parallel worker, and can be multiplied within a single query. CREATE INDEX/maintenance tasks typically use maintenance_work_mem instead. For a high-performance profile on a 16 GB host: start 8–32 MB for mixed workloads; use 32–128 MB only when concurrency is low and queries are analytic/ETL-heavy; 2–8 MB is safer for very high concurrency OLTP. The proposed 4096 (4 MB) is conservative; increase gradually if you observe temp file spills.\nSizing rule-of-thumb: Keep (workMem × avg_memory_nodes_per_query × parallel_workers_per_query × concurrently_active_queries) under ~20–30% of RAM to leave headroom for shared_buffers, autovacuum, OS cache, etc.\nTuning workflow: (1) Identify memory-heavy statements via pg_stat_statements and EXPLAIN (ANALYZE, BUFFERS); look for \"external sort\" or hash spill indicators. (2) Enable log_temp_files > 0 and track pg_stat_database.temp_bytes/temp_files to quantify spills. (3) Raise workMem incrementally for targeted sessions/roles (SET LOCAL/ALTER ROLE) rather than globally. (4) Cap worst cases with temp_file_limit. (5) Consider parallelism impact (max_parallel_workers_per_gather) since each worker gets its own workMem. (6) For debugging outliers, pg_log_backend_memory_contexts can help inspect memory contexts.\nEnergy/performance: Minimizing disk spills reduces I/O and CPU wait, improving energy efficiency. Avoid settings that cause swapping or heavy temp-file churn.",
+        "risks": [
+          "Memory overcommit: each active sort/hash/materialize and each parallel worker can allocate up to workMem, multiplying usage and exhausting RAM.",
+          "OS swapping or OOM killer events under high concurrency, destabilizing the database and other services.",
+          "Autovacuum/backends starved of memory, causing bloat or maintenance lag.",
+          "Under-provisioning leads to frequent temp-file I/O, slower queries, and higher energy usage due to disk churn.",
+          "Plan instability: larger workMem may encourage hash aggregates/joins that can still spill or regress if estimates are wrong."
+        ],
+        "confidence": "low"
+      }
+    },
+    "tempBuffers": {
+      "name": "tempBuffers",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "tempBuffers",
+        "proposed": 8,
+        "reason": "Increases per-session temp cache to reduce temp file I/O."
+      },
+      "queries": [
+        "PostgreSQL 16 shared_buffers sizing guidelines 16GB RAM",
+        "PostgreSQL 16 temp_buffers purpose and recommended values",
+        "docker-compose postgres increase /dev/shm shm_size shared_buffers"
+      ],
+      "summary": {
+        "name": "tempBuffers",
+        "category": "recommended",
+        "summary": "Sets the per-session upper limit of memory used for buffering temporary tables. Higher values can reduce temporary file I/O for temp-table-heavy workloads; memory is allocated on demand up to this cap.",
+        "guidance": "Use when sessions create and repeatedly access temporary tables. Start around 8–32MB per session; consider 64–256MB only if temp tables are large/frequent and concurrent session count is low. This setting affects only temporary tables (not sorts/hashes—tune work_mem for those). It can be changed per session or in postgresql.conf, but only before the first use/creation of a temp table in that session; otherwise reconnect. Monitor temp activity via log_temp_files and pg_stat_database.temp_bytes to gauge spills. Keep total memory budget in mind: temp_buffers × active sessions + other memory (shared_buffers, work_mem, maintenance_work_mem) should fit comfortably in RAM. Prefer connection pooling to limit concurrent sessions if you raise this value.",
+        "risks": [
+          "Excessive per-connection memory leading to RAM pressure, swapping, or OOM when many sessions are active.",
+          "Higher idle memory footprint if many sessions create temp tables, hurting cache efficiency and energy usage.",
+          "Too low may force frequent temp-table disk I/O, increasing latency and storage wear.",
+          "Misuse for sorts/hashes (this setting does not affect them) can leave real bottlenecks unresolved.",
+          "In-session change has no effect after first temp table is used, causing confusing or inconsistent tuning outcomes."
+        ],
+        "confidence": "low"
+      }
+    },
+    "sharedBuffers": {
+      "name": "sharedBuffers",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "sharedBuffers",
+        "proposed": 128,
+        "reason": "Model-selected value; keeps more reliance on OS page cache for this Linux/WSL2 setup."
+      },
+      "queries": [
+        "PostgreSQL 16 shared_buffers sizing guidelines 16GB RAM",
+        "PostgreSQL 16 temp_buffers purpose and recommended values",
+        "docker-compose postgres increase /dev/shm shm_size shared_buffers"
+      ],
+      "summary": {
+        "name": "sharedBuffers",
+        "category": "recommended",
+        "summary": "Sets the size of PostgreSQL’s shared buffer cache for table/index pages. Larger values can improve hit rates and reduce disk I/O; smaller values rely more on the OS page cache. Change requires a server restart.",
+        "guidance": "High-performance (dedicated Linux): start at 20–30% of RAM, typically capping around 8–16 GB to avoid starving the OS page cache; validate with cache-hit metrics and I/O rates, then iterate. Memory-shared environments (WSL2/containers): keep conservative (e.g., 128–512 MB, rarely >1–2 GB) to prevent host pressure; your proposed 128 MB favors OS cache and can be appropriate for WSL2. Always leave substantial RAM for the OS page cache and other PG memory (work_mem, maintenance_work_mem, autovacuum, connections). After changing, restart PostgreSQL and monitor pg_stat_bgwriter, buffer hit ratios, temp file logs, and I/O latency. Ensure kernel shared memory limits/huge pages are compatible with the chosen size; avoid swap.",
+        "risks": [
+          "Oversizing starves the OS page cache, increasing I/O latency and risk of swapping/OOM kills.",
+          "Too small reduces buffer hit rate, increases disk I/O, and slows queries.",
+          "WSL2/virtualized hosts may reclaim memory aggressively; large settings can cause instability or throttling.",
+          "Large values can lengthen checkpoints and crash recovery and increase background writer work.",
+          "Exceeding kernel shared memory limits prevents the server from starting until sysctl/huge pages are adjusted.",
+          "Memory overcommit with other parameters (work_mem, many connections) can exhaust RAM.",
+          "Requires restart; mis-timed changes can cause unnecessary downtime."
+        ],
+        "confidence": "low"
+      }
+    }
+  }
+}

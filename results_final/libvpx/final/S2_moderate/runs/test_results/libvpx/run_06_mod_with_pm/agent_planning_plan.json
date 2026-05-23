@@ -1,0 +1,144 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T05:15:25.863297Z",
+    "source_run_id": "50aeb516-9a0a-4854-875c-06a4a76467fc"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx is an on-demand encoder/decoder CLI (e.g., vpxenc) and not a daemon; bare-metal ensures direct access to CPU features for maximum performance without container overhead.",
+    "prerequisites": [
+      "apt",
+      "libvpx-tools"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable --best; select a faster mode (good/rt) to maximize encode speed."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "threads",
+        "proposed": 12,
+        "reason": "Match the 12 logical CPU threads to maximize parallel workers."
+      },
+      {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable tile columns for intra-frame parallelism and higher CPU utilization."
+      },
+      {
+        "name": "rowTiling",
+        "proposed": 1,
+        "reason": "Enable tile rows to further increase parallelism and throughput."
+      },
+      {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Disable temporal denoising to reduce computation and latency."
+      },
+      {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Avoid extra temporal filtering frames to improve speed."
+      },
+      {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "Use single-pass encoding for maximum throughput."
+      },
+      {
+        "name": "constantBitrate",
+        "proposed": 0,
+        "reason": "Prefer 1-pass VBR for speed and lower rate-control overhead."
+      },
+      {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Avoid dynamic resizing logic that adds processing overhead."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "libvpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.jsonl",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Target codec and profile (VP8 vs VP9, 8-bit vs 10-bit)",
+    "Operational mode (real-time --rt vs good/vod) and latency budget",
+    "Target resolutions, frame rates, content characteristics (motion/complexity)",
+    "Bitrate strategy and constraints (CBR vs VBR, maxrate, buffer sizes)",
+    "Acceptance criteria for quality vs speed (PSNR/SSIM/VMAF targets)",
+    "Whether --row-mt is available/enabled in the installed libvpx build",
+    "Reason vpxenc --version check failed despite binary presence (PATH/permissions/missing libvpx-tools)",
+    "Whether inputs are fixed resolution (since allowResize=0)",
+    "Tolerance for VBR bitrate spikes if constantBitrate=0",
+    "Desired CPU affinity/isolated cores policy on this host",
+    "Whether WSL2 is acceptable for the 'bare-metal' performance goal or migration to native Linux is required",
+    "I/O paths for sources and outputs (ext4 inside WSL vs /mnt/* Windows filesystem)",
+    "Whether alt-ref/temporal filtering can be used (lag-in-frames policy)",
+    "Required determinism/reproducibility of encodes across runs and hosts"
+  ],
+  "risks": [
+    "Environment is WSL2 (Hyper-V) not bare-metal; reduced determinism and potential performance variance vs native Linux",
+    "vpxenc detection failed (vpxenc --version) indicating a possible broken/old install or PATH issue",
+    "Ubuntu 22.04 libvpx7 may be older than upstream; missing recent performance improvements",
+    "Proposed tiling (tile-columns=1, tile-rows=1) likely underutilizes 12 threads; may cap throughput",
+    "If --row-mt is not enabled, parallelism will be limited even with tiles",
+    "Single-pass VBR (constantBitrate=0, twoPass=0) can cause bitrate spikes and rate-control instability",
+    "Disabling ARNR/temporal filtering (arnrStrength=0, arnrMaxFrames=0) can noticeably reduce visual quality at lower bitrates/high motion",
+    "Concurrent system load (stress-ng processes present) can starve encoder and cause unstable FPS/latency",
+    "Encoding or writing to /mnt/* Windows filesystems in WSL2 causes major I/O overhead throttling throughput",
+    "Aggressive threading on hyperthreaded cores may reduce efficiency or cause cache contention; careful pinning needed",
+    "Windows power settings/thermal throttling may cap sustained CPU frequency under load",
+    "Open services on ports 80/443/8080 from unknown processes may contend for CPU/I/O and pose security exposure"
+  ],
+  "next_steps": [
+    "Validate install: sudo apt-get update && sudo apt-get install -y libvpx-tools; then run: vpxenc --version && vpxenc --help | grep -E \"row-mt|tile-rows|tile-columns\"",
+    "Benchmark baseline on target content: measure FPS/CPU with current params; then test --row-mt=1, --tile-columns=2..3, --tile-rows=1..2, --threads=12, and --cpu-used=6..8 to find the best throughput/quality trade-off",
+    "Decide mode: if real-time, use --rt, --lag-in-frames=0, and evaluate CBR (--end-usage=cbr, target-bitrate, buf params); if offline speed, use good mode with suitable --cpu-used and tiles",
+    "Confirm codec/profile/bit-depth requirements (VP9 vs VP8, profile 0/2) and set --codec/--profile accordingly",
+    "Ensure I/O uses the WSL ext4 filesystem (e.g., /home) and set TMPDIR there; avoid /mnt/* paths",
+    "Stabilize host: stop background stress/test loads, or pin encoder with taskset and raise priority (nice/ionice); verify sustained clocks (Windows High performance power plan)",
+    "Re-evaluate tiling: increase tile-columns to align tile count with available threads and enable --row-mt if supported",
+    "Assess rate control: if VBR is kept, set --max-bitrate and buffers to cap spikes; otherwise switch to CBR if bandwidth is constrained",
+    "Quality validation: run objective metrics (PSNR/SSIM/VMAF) on a small corpus to confirm acceptable quality with ARNR disabled and chosen --cpu-used",
+    "If higher performance is needed, build latest libvpx from source with -O3 -march=native and NASM/YASM, or use a newer package/PPA",
+    "Decide on allowResize policy based on actual input variability; if variable, plan pre-scaling or enable controlled resize",
+    "Document the chosen CLI flags and create a repeatable script; add regression tests and a simple benchmark harness"
+  ]
+}

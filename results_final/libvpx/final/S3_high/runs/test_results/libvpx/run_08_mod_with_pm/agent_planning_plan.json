@@ -1,0 +1,152 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T14:47:24.963817Z",
+    "source_run_id": "e65c4c9c-4ec4-41f6-a89c-2d7a294d60f7"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx (vpxenc/vpxdec) is an on-demand CLI encoder/decoder with no daemon or ports; bare-metal yields maximum performance without container overhead.",
+    "prerequisites": [
+      "vpx-tools",
+      "libvpx7",
+      "libvpx-dev",
+      "pkg-config"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable slow best mode to prioritize encoding speed"
+      }
+    ],
+    "recommended": [
+      {
+        "name": "threads",
+        "proposed": 12,
+        "reason": "Match 12 logical CPU threads for maximum parallelism"
+      },
+      {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable tile columns to increase parallel encode throughput"
+      },
+      {
+        "name": "rowTiling",
+        "proposed": 1,
+        "reason": "Enable row-based threading to further improve throughput"
+      },
+      {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Minimize/disable noise reduction to reduce compute cost"
+      },
+      {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Avoid ARNR frames for faster single-pass processing"
+      },
+      {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Avoid dynamic resizing overhead; keep fixed resolution"
+      },
+      {
+        "name": "constantBitrate",
+        "proposed": 0,
+        "reason": "Use VBR to reduce rate-control overhead for speed"
+      },
+      {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "Single-pass maximizes performance for high-throughput"
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "vpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.jsonl",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv (WSL2)",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Target codec and profile (VP8 vs VP9; 8-bit vs 10-bit)",
+    "Input characteristics (resolution, frame rate, content type) and acceptable quality/bitrate trade-offs",
+    "Whether single-pass VBR is acceptable for the workload or if CBR/two-pass constraints exist",
+    "Whether ARNR/alt-ref frames can be disabled without violating quality requirements",
+    "Exact mapping of proposed parameters to vpxenc flags (e.g., bestQuality -> --good/--best and --cpu-used)",
+    "Required libvpx version/features (row-mt, tile threading) on this system package",
+    "Whether running in WSL2 satisfies the 'bare-metal' performance requirement or native Linux is required",
+    "I/O path for media (WSL ext4.vhdx vs /mnt/c or network shares) and throughput expectations",
+    "Tolerance for multi-threading non-determinism between runs",
+    "Security expectations regarding open ports (80/443/8080) on this host",
+    "Whether pkg-config/libvpx-dev are actually needed for builds or only CLI tools are required",
+    "Thermal/power settings on the Windows host (e.g., High Performance plan) and cooling capacity"
+  ],
+  "risks": [
+    "WSL2 virtualization overhead and host scheduling can reduce and vary encoding performance compared to native bare-metal",
+    "High current system load (stress-ng consuming CPUs) will severely skew performance and throughput",
+    "pkg-config detection failed (detect_cmd=false); missing libvpx-dev may break tooling or build steps",
+    "Open listening ports (80/443/8080) of unknown origin present potential security/compliance exposure",
+    "Filesystem performance can be poor for files under /mnt/c (Windows FS); large I/O may bottleneck encodes",
+    "Disabling ARNR/alt-ref and using single-pass VBR may cause large quality/bitrate variability",
+    "Aggressive tiling/row-mt can reduce compression efficiency and change rate-distortion behavior",
+    "Using all 12 threads may not scale linearly; potential for diminishing returns or worse quality at fixed bitrate",
+    "Thermal throttling under sustained AVX2 load could degrade sustained encode speed",
+    "Non-deterministic outputs across runs due to multi-threading and rate-control heuristics",
+    "Potential mismatch between proposed parameters and actual vpxenc flags leading to ineffective tuning",
+    "If media resides on network or Windows-mounted paths, latency and throughput may cause stalls",
+    "Host memory reclamation by WSL2/Windows despite cgroups 'unlimited' can cause unexpected slowdown or OOM",
+    "Bare-metal assumption in plan conflicts with detected WSL2 environment"
+  ],
+  "next_steps": [
+    "Install prerequisites to satisfy detection/builds: sudo apt-get update && sudo apt-get install -y vpx-tools libvpx7 libvpx-dev pkg-config",
+    "Verify library/tooling versions and features: vpxenc --version; vpxenc --help | grep -E 'row-mt|tile-columns|tile-rows'",
+    "Confirm pkg-config works: pkg-config --modversion vpx",
+    "Explicitly select codec and speed mode in commands (e.g., --codec=vp9 --good --cpu-used=8)",
+    "Map proposed params to valid flags: --threads=12 --row-mt=1 --tile-columns=1 --tile-rows=1 --arnr-strength=0 --arnr-maxframes=0 --auto-alt-ref=0 --resize-allowed=0",
+    "Run a smoke test encode on a small sample to validate behavior, fps, and quality before bulk runs",
+    "Experiment to saturate 12 threads: vary --tile-columns (1–3) and --tile-rows (0–1) while measuring fps/quality",
+    "Ensure media I/O uses the WSL ext4 filesystem (e.g., under /home) rather than /mnt/c for performance",
+    "Eliminate CPU contention: stop stress workloads and unnecessary services; pin encoder via taskset and raise priority via nice/ionice",
+    "Validate that single-pass VBR and disabled alt-ref meet quality/bitrate requirements; if not, consider enabling alt-ref or two-pass for critical content",
+    "Profile throughput and resource use (time, perf stat, and iostat) to identify CPU vs I/O bottlenecks",
+    "If strict bare-metal is required, plan migration to native Ubuntu on hardware (not WSL2) and retest",
+    "Harden host: identify and close/disable unexpected listeners on ports 80/443/8080 (ss -tulpn) or firewall them",
+    "Set Windows host power plan to High Performance and ensure adequate cooling to avoid thermal throttling",
+    "If building dependent software (e.g., ffmpeg with libvpx), confirm headers and pkg-config paths are correct and CI detects vpx",
+    "Document chosen flags and measured outcomes; establish baselines for regression checks"
+  ]
+}

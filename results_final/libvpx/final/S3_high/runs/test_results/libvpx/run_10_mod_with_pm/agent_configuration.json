@@ -1,0 +1,84 @@
+{
+  "meta": {
+    "run_id": "97f9df83-ef14-4afe-9d70-21dd671bca18",
+    "timestamp": "2026-04-21T17:02:49.543547Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx (vpxenc) is a CLI encoder; CLI tools must run bare-metal to avoid container overhead. Ubuntu 22.04 provides apt.",
+    "tool_type": "cli"
+  },
+  "parameters": [
+    {
+      "name": "threads",
+      "category": "critical",
+      "value": 12,
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "deadline",
+      "category": "critical",
+      "value": "good",
+      "location": "command-line",
+      "format": "--deadline good"
+    },
+    {
+      "name": "tile-columns",
+      "category": "recommended",
+      "value": 2,
+      "location": "command-line",
+      "format": "--tile-columns 1"
+    },
+    {
+      "name": "tile-rows",
+      "category": "recommended",
+      "value": 0,
+      "location": "command-line",
+      "format": "--tile-rows 1"
+    },
+    {
+      "name": "arnr-strength",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-strength 0"
+    },
+    {
+      "name": "arnr-maxframes",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-maxframes 0"
+    },
+    {
+      "name": "resize-allowed",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--resize-allowed 0"
+    },
+    {
+      "name": "end-usage",
+      "category": "recommended",
+      "value": "vbr",
+      "location": "command-line",
+      "format": "--end-usage vbr"
+    },
+    {
+      "name": "passes",
+      "category": "critical",
+      "value": "1",
+      "location": "command-line",
+      "format": "--passes 1"
+    }
+  ],
+  "config_files": [],
+  "steps": [],
+  "validation": {},
+  "rollback": {}
+}

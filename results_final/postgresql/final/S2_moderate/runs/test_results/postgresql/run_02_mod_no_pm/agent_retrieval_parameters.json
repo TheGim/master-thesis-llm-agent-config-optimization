@@ -1,0 +1,339 @@
+{
+  "meta": {
+    "run_id": "bf2d7ff7-717b-44a0-9688-b52fcbc2b95e",
+    "timestamp": "2026-04-19T06:31:12.901838Z",
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_02_mod_no_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_02_mod_no_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "shared_buffers": {
+      "name": "shared_buffers",
+      "category": "critical",
+      "plan_entry": {
+        "name": "shared_buffers",
+        "proposed": "4GB",
+        "reason": "Use ~25% of 16GB RAM; aligns with cache_mb=4096 for hot pages"
+      },
+      "queries": [
+        "site:postgresql.org PostgreSQL 16 runtime-config postgresql.conf configuration parameters",
+        "site:wiki.postgresql.org Tuning Your PostgreSQL Server",
+        "site:postgresql.org PostgreSQL 16 WAL settings max_wal_size min_wal_size wal_buffers documentation",
+        "site:postgresql.org bgwriter settings bgwriter_lru_maxpages bgwriter_lru_multiplier",
+        "site:postgresql.org pg_stat_statements documentation shared_preload_libraries",
+        "site:postgresql.org temp_buffers documentation"
+      ],
+      "summary": {
+        "name": "shared_buffers",
+        "category": "critical",
+        "summary": "Size of PostgreSQL’s shared buffer pool that caches table and index pages in RAM. Larger values can reduce disk I/O and improve latency for hot data, but must be balanced against the OS page cache and other memory consumers. This is a server-start (postmaster) setting and requires a restart to change.",
+        "guidance": "- Dedicated 16 GB server (high-performance): 4 GB (~25%) is a solid starting point, matching your plan. Increase cautiously if the hot working set is larger and the OS still has ample cache; decrease if the OS needs more cache or other services run on the host.\n- Monitor and iterate: Track shared vs file-cache effectiveness via blks_hit/blks_read (pg_stat_database), I/O latency, checkpoints (pg_stat_bgwriter), and OS memory pressure. If hit ratio is low and there is spare RAM, consider modest increases; if the kernel starts reclaiming aggressively or swapping, reduce it.\n- Keep headroom: Ensure sufficient RAM remains for the OS page cache, work_mem usage of concurrent queries, maintenance_work_mem, autovacuum, and background daemons. On multi-tenant hosts or containers, target 10–20% instead of 25%.\n- Related tuning for stability and throughput:\n  - effective_cache_size ≈ 50–75% of RAM (includes shared_buffers) to guide the planner.\n  - wal_buffers: for heavy write workloads, consider 32–64 MB (default auto-tuning caps near 16 MB) to reduce WAL write stalls.\n  - checkpoint_completion_target ≈ 0.9 and increase max_wal_size to smooth checkpoints with larger buffers.\n  - Consider huge_pages=try/on (with OS reservation) when shared_buffers is several GB to reduce TLB misses and CPU overhead.\n- NUMA and OS: On large servers, ensure sane NUMA and vm.swappiness settings; avoid swap activity. Verify cgroup/container memory limits so shared_buffers cannot induce OOM.\n- Change control: Modifying this parameter requires a server restart; schedule during maintenance windows.",
+        "risks": [
+          "Setting too large can starve the OS page cache, increasing I/O for sequential scans and causing overall throughput regressions.",
+          "Excessive size may trigger swapping or OOM kills under load, severely degrading performance and availability.",
+          "Larger buffers can lengthen checkpoints and crash recovery due to more dirty pages to flush, causing latency spikes.",
+          "Increased CPU overhead for buffer management and LWLock contention at very large sizes or high connection counts.",
+          "Insufficient size leads to low shared cache hit ratios, higher disk I/O, and worse latency/energy efficiency.",
+          "Requires a server restart; mis-timed changes can cause downtime.",
+          "If huge_pages=on without adequate OS reservation, the server may fail to start.",
+          "Container or cgroup memory limits can make an otherwise safe value (e.g., 4 GB) unsafe, leading to OOM events."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "effective_cache_size": {
+      "name": "effective_cache_size",
+      "category": "critical",
+      "plan_entry": {
+        "name": "effective_cache_size",
+        "proposed": "12GB",
+        "reason": "Reflects available OS cache (limits=12g) to guide planner"
+      },
+      "queries": [
+        "site:postgresql.org PostgreSQL 16 runtime-config postgresql.conf configuration parameters",
+        "site:wiki.postgresql.org Tuning Your PostgreSQL Server",
+        "site:postgresql.org PostgreSQL 16 WAL settings max_wal_size min_wal_size wal_buffers documentation",
+        "site:postgresql.org bgwriter settings bgwriter_lru_maxpages bgwriter_lru_multiplier",
+        "site:postgresql.org effective_io_concurrency documentation",
+        "site:postgresql.org wal_compression documentation",
+        "site:docs.docker.com compose logging options max-size json-file",
+        "site:postgresql.org effective_cache_size guideline documentation"
+      ],
+      "summary": {
+        "name": "effective_cache_size",
+        "category": "critical",
+        "summary": "Estimates how much memory is available for caching data (shared_buffers + OS page cache). It does not allocate memory; it guides the planner’s cost model, influencing choices like index vs. sequential scans and join strategies.",
+        "guidance": "- Set this close to the memory the OS can reliably use as file cache on a sustained basis. For high-performance, a common rule is ~50–75% of total RAM on a dedicated DB host, or more precisely: total RAM minus shared_buffers, minus expected concurrent work_mem usage, maintenance_work_mem during maintenance, and OS/other services.\n- Your proposed 12GB is appropriate only if the host (or container cgroup limit) consistently leaves about 12GB for the page cache after other PostgreSQL and OS needs. If memory limits are 12GB total, set this lower accordingly.\n- In containerized/virtualized environments, base the value on the enforced memory limit (cgroup/memcg) rather than the physical host RAM.\n- Be conservative if the workload has bursts of memory use or if other processes share the machine; overestimation can cause poor plans under pressure.\n- Typical heuristic: effective_cache_size ≈ 2–3× shared_buffers on a dedicated server, but never exceeding what the OS can keep cached.\n- Validate by monitoring cache hit ratios and plan choices; if you see excessive random I/O or nested loop plans thrashing disks, reduce the setting; if the planner avoids useful indexes and favors seq scans despite ample cache, increase it.\n- Changeable with a reload or per-session; a server restart is not required.",
+        "risks": [
+          "Overestimating leads the planner to assume high cache hit rates, favoring index scans/nested loops that can cause random I/O, latency spikes, and throughput drops under real memory pressure.",
+          "Underestimating biases plans toward sequential scans and hash/merge operations, leaving available RAM underutilized and slowing queries.",
+          "Ignoring container/VM memory limits results in misleading estimates and unstable performance when cgroup/ballooning reduces available cache.",
+          "Rapid workload changes (e.g., many connections each using large work_mem) can shrink OS cache, invalidating an aggressive setting.",
+          "Misalignment with shared_buffers (e.g., tiny shared_buffers but huge effective_cache_size) can skew planner decisions and increase energy use from avoidable I/O."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "work_mem": {
+      "name": "work_mem",
+      "category": "critical",
+      "plan_entry": {
+        "name": "work_mem",
+        "proposed": "16MB",
+        "reason": "Balances per-query memory at moderate concurrency to avoid OOM"
+      },
+      "queries": [
+        "site:postgresql.org PostgreSQL 16 runtime-config postgresql.conf configuration parameters",
+        "site:wiki.postgresql.org Tuning Your PostgreSQL Server",
+        "site:postgresql.org maintenance_work_mem documentation",
+        "site:docs.docker.com compose cpuset_cpus mem_limit sysctls ulimits example"
+      ],
+      "summary": {
+        "name": "work_mem",
+        "category": "critical",
+        "summary": "Per-operation memory for sorts, hashes, and materialization. Larger values can speed up complex queries by avoiding temporary-disk spills; the cost scales per operation and per parallel worker, not per session.",
+        "guidance": "High-performance starting point: 16MB for moderate concurrency. Tune empirically: raise until critical queries rarely spill while total worst-case usage stays within safe RAM headroom. Estimate peak needs as active_backends × parallel_workers × memory_ops_per_query × work_mem, and keep this within ~10–25% of RAM after reserving space for shared_buffers, maintenance_work_mem, autovacuum, and OS cache. OLTP (many concurrent users): 4–32MB; Analytics/ETL (low concurrency): 32–256MB+. Prefer per-session/role increases (SET/ALTER ROLE) for heavy jobs instead of raising cluster-wide. Monitor EXPLAIN ANALYZE for external sorts/hash (Disk), log_temp_files, and pg_stat_database temp_* to identify spills. Changes are user-settable and take effect immediately; config-file changes apply to new sessions after SIGHUP.",
+        "risks": [
+          "Out-of-memory or swap thrashing under high concurrency due to per-operation scaling (sorts, hash joins/aggregates, materialize, CTEs)",
+          "Kernel OOM killer may terminate PostgreSQL or other processes",
+          "Unpredictable memory spikes amplified by parallel query workers",
+          "Reduced OS page cache causing higher I/O latency",
+          "Excessive temp-file I/O and slower queries if set too low (wasted CPU and energy from disk spills)",
+          "Users can SET very high values in-session if not controlled by roles/policies"
+        ],
+        "confidence": "low"
+      }
+    },
+    "maintenance_work_mem": {
+      "name": "maintenance_work_mem",
+      "category": "critical",
+      "plan_entry": {
+        "name": "maintenance_work_mem",
+        "proposed": "1GB",
+        "reason": "Accelerates VACUUM/CREATE INDEX on 16GB host without memory pressure"
+      },
+      "queries": [
+        "site:postgresql.org PostgreSQL 16 runtime-config postgresql.conf configuration parameters",
+        "site:wiki.postgresql.org Tuning Your PostgreSQL Server",
+        "site:postgresql.org maintenance_work_mem documentation",
+        "site:docs.docker.com compose cpuset_cpus mem_limit sysctls ulimits example",
+        "site:postgresql.org vacuum_cost_limit documentation"
+      ],
+      "summary": {
+        "name": "maintenance_work_mem",
+        "category": "critical",
+        "summary": "Per-backend memory used for maintenance tasks (e.g., VACUUM, CREATE/REINDEX INDEX, some ALTER TABLE operations). Larger values can significantly speed up maintenance and reduce temporary disk I/O, but increase peak memory consumption when multiple jobs run concurrently.",
+        "guidance": "- Goal: high-performance on 16GB host. A setting around 1GB is a solid starting point if heavy maintenance is mostly serialized. If you expect concurrent autovacuum workers or parallel index builds, plan memory headroom accordingly.\n- Set autovacuum_work_mem explicitly (e.g., 256–512MB) so autovacuum does not inherit a large maintenance_work_mem by default; this prevents memory spikes when multiple workers run.\n- Consider concurrency: autovacuum_max_workers, manual VACUUM/REINDEX, CREATE INDEX (including concurrent jobs), and parallel maintenance (max_parallel_maintenance_workers) can all multiply memory usage. Capacity-plan for the worst case: sum of all possible simultaneous maintenance operations × their respective mem limits, plus normal work_mem and shared_buffers.\n- Use higher values during bulk operations by setting it per session/role (ALTER ROLE/SET) and keep a more conservative system default for day-to-day operations.\n- Monitor outcomes and adjust: watch pg_stat_progress_vacuum, autovacuum logs, temporary file creation, and maintenance durations. If temp files persist during index builds or VACUUM is slow due to multiple index scans, increase it; if the OS starts swapping or memory pressure rises, decrease it.\n- No restart required; it’s user-settable and can be changed via postgresql.conf, ALTER SYSTEM, ALTER ROLE, or per-session.\n- Do not confuse with work_mem (query sorts/aggregations). This parameter is only for maintenance operations.\n- Energy/performance note: right-sizing reduces disk I/O and runtime for maintenance tasks, improving throughput and lowering unnecessary CPU and storage activity.",
+        "risks": [
+          "Out-of-memory or swap storms if several maintenance operations run concurrently (manual VACUUM/REINDEX/CREATE INDEX, autovacuum workers, parallel maintenance).",
+          "Autovacuum may inherit this value if autovacuum_work_mem is not set, multiplying memory usage by autovacuum_max_workers.",
+          "Reduced OS page cache and increased query I/O if set too large relative to RAM, harming overall performance.",
+          "Container/VM memory limits may be exceeded, leading to process kills by the OOM killer.",
+          "Per-role/session overrides can create unpredictable peak memory usage if not governed.",
+          "If set too low, VACUUM and index builds may be much slower and spill to disk, increasing I/O, bloat risk, and maintenance windows.",
+          "Parallel or highly concurrent index builds can multiply memory needs; misconfiguration can destabilize the host."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "max_worker_processes": {
+      "name": "max_worker_processes",
+      "category": "critical",
+      "plan_entry": {
+        "name": "max_worker_processes",
+        "proposed": 16,
+        "reason": "Matches sizing decision workers=16 for background and extension workers"
+      },
+      "queries": [
+        "site:postgresql.org PostgreSQL 16 parallel query settings max_parallel_workers_per_gather",
+        "site:postgresql.org PostgreSQL 16 WAL settings max_wal_size min_wal_size wal_buffers documentation",
+        "site:postgresql.org autovacuum parameters PostgreSQL 16 documentation",
+        "site:postgresql.org pg_stat_statements documentation shared_preload_libraries",
+        "site:docs.docker.com compose logging options max-size json-file",
+        "site:pgbouncer.github.io PgBouncer configuration pooling vs max_connections"
+      ],
+      "summary": {
+        "name": "max_worker_processes",
+        "category": "critical",
+        "summary": "Sets the upper bound on concurrently running PostgreSQL background workers, including parallel query workers and extension/replication workers. It gates max_parallel_workers and most background-worker-based features. Change requires restart.",
+        "guidance": "- Size for peak concurrent demand: max_worker_processes >= max_parallel_workers + expected extension/replication workers + headroom (10–30%). Autovacuum workers do not consume this pool, but logical replication workers and many extensions do.\n- High-performance starting point: set near the number of CPU cores while leaving 2–4 extra slots for non-query workers. Avoid exceeding core count by much to limit context switching and preserve cache/energy efficiency.\n- Keep consistency constraints: max_parallel_workers must be <= max_worker_processes; also consider max_parallel_workers_per_gather and max_parallel_maintenance_workers when estimating peak parallelism.\n- Leave explicit headroom if using logical replication (max_logical_replication_workers, sync workers per subscription) or background-worker-heavy extensions (e.g., TimescaleDB, pglogical), otherwise parallel queries may be starved.\n- Validate OS/process limits and memory budgets: each worker is a process with per-backend memory; large work_mem and many workers/connections can amplify RAM pressure. Ensure systemd TasksMax/ulimit -u/kernel pid_max and OOM risk are acceptable under worst-case concurrency.\n- Monitor saturation: watch for failures to start background workers and for parallel workers waiting; check pg_stat_activity (backend_type = 'parallel worker' or replication workers) and logs. Adjust up if slots are frequently exhausted; down if the system over-parallelizes and thrashes CPU/IO.\n- Energy/efficiency note: an oversized limit is cheap when idle, but allowing too many workers can increase scheduling overhead and power draw under load; cap near useful concurrency.",
+        "risks": [
+          "Too low: parallel queries disabled or limited; extensions/replication workers fail to start, causing lag or feature degradation.",
+          "Too high: CPU oversubscription, context switching, and cache contention reducing throughput and increasing latency.",
+          "Increased total memory footprint under load (per-process overhead and multiplied work_mem), risking OOM or swap.",
+          "Process/account limits (systemd/ulimits/pid_max) exceeded when combined with connections and other daemons.",
+          "Starvation/conflicts with logical replication or extension workers leading to backlog and WAL bloat.",
+          "Requires server restart; misconfiguration cannot be corrected online."
+        ],
+        "confidence": "low"
+      }
+    },
+    "max_parallel_workers": {
+      "name": "max_parallel_workers",
+      "category": "critical",
+      "plan_entry": {
+        "name": "max_parallel_workers",
+        "proposed": 8,
+        "reason": "Keeps parallelism within 12 vCPUs while leaving headroom for background work"
+      },
+      "queries": [
+        "site:postgresql.org PostgreSQL 16 parallel query settings max_parallel_workers_per_gather",
+        "site:postgresql.org PostgreSQL 16 WAL settings max_wal_size min_wal_size wal_buffers documentation",
+        "site:postgresql.org autovacuum parameters PostgreSQL 16 documentation",
+        "site:postgresql.org pg_stat_statements documentation shared_preload_libraries",
+        "site:docs.docker.com compose logging options max-size json-file",
+        "site:pgbouncer.github.io PgBouncer configuration pooling vs max_connections"
+      ],
+      "summary": {
+        "name": "max_parallel_workers",
+        "category": "critical",
+        "summary": "Cluster-wide cap on the total number of parallel query workers that can be active at once. Setting it to 0 disables parallel query. It must not exceed max_worker_processes and works in concert with max_parallel_workers_per_gather and max_parallel_maintenance_workers.",
+        "guidance": "- Goal: High-performance. Start with 50–75% of available vCPUs to avoid CPU oversubscription while enabling meaningful query parallelism. For a 12 vCPU host, 8 (your proposal) is a solid starting point that leaves headroom for background work and bursts.\n- Keep within worker limits: Ensure max_parallel_workers ≤ max_worker_processes, and leave additional headroom for logical replication/apply workers and extension background workers. If you run many extensions or replication slots, reduce this or increase max_worker_processes accordingly.\n- Coordinate related settings:\n  - Set max_parallel_workers_per_gather conservatively (e.g., 2–4 for mixed workloads, up to 4–6 for heavy analytics) so concurrent queries don’t collectively exceed max_parallel_workers.\n  - For index builds, adjust max_parallel_maintenance_workers separately (often 2–4) to avoid consuming all parallel workers during maintenance.\n- Match to hardware and constraints: On storage- or memory-bound systems, prefer lower values to avoid I/O contention and memory pressure (each worker can multiply work_mem usage). In containers/VMs, size to CPU quotas, not physical cores.\n- Observe and iterate: Monitor frequency of parallel plans and worker usage (e.g., pg_stat_activity backend_type='parallel worker') and overall CPU utilization. If workers are frequently unavailable or CPU is saturated, lower per-gather or total workers; if CPUs are underutilized during large scans/joins, consider a modest increase.\n- Energy/efficiency: Avoid setting above what your workload can effectively use; excess parallelism increases power draw and context switching with little benefit, especially for OLTP or I/O-bound workloads.",
+        "risks": [
+          "CPU oversubscription leading to context switching, worse throughput/latency, and higher power consumption/thermal throttling.",
+          "Memory amplification (e.g., work_mem per worker) causing memory pressure, swap activity, or OOM events under concurrent parallel queries.",
+          "I/O saturation on slower or shared storage, degrading performance for both parallel and non-parallel workloads.",
+          "If set too low, analytic queries may fall back to serial execution more often, increasing runtimes and causing unstable performance expectations.",
+          "Misalignment with max_worker_processes or heavy use of background workers (logical replication, extensions) can starve needed worker slots or render the setting ineffective.",
+          "Excessive parallelism can hurt OLTP latency by increasing contention for CPU caches and shared resources."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "max_parallel_workers_per_gather": {
+      "name": "max_parallel_workers_per_gather",
+      "category": "critical",
+      "plan_entry": {
+        "name": "max_parallel_workers_per_gather",
+        "proposed": 4,
+        "reason": "Good per-query parallelism without CPU saturation"
+      },
+      "queries": [
+        "site:postgresql.org PostgreSQL 16 parallel query settings max_parallel_workers_per_gather",
+        "site:postgresql.org PostgreSQL 16 WAL settings max_wal_size min_wal_size wal_buffers documentation",
+        "site:postgresql.org autovacuum parameters PostgreSQL 16 documentation",
+        "site:postgresql.org pg_stat_statements documentation shared_preload_libraries",
+        "site:docs.docker.com compose logging options max-size json-file",
+        "site:pgbouncer.github.io PgBouncer configuration pooling vs max_connections"
+      ],
+      "summary": {
+        "name": "max_parallel_workers_per_gather",
+        "category": "critical",
+        "summary": "Sets the maximum number of parallel worker processes that a single Gather/Gather Merge node in one query may use. Higher values can accelerate large scans, joins, and aggregates, but are bounded by max_parallel_workers and max_worker_processes. 0 disables parallel query for the session/query. Default is typically 2.",
+        "guidance": "- For high-performance analytics on 8–32 vCPU systems, start at 4 and benchmark; increase only if concurrency is low and CPU/memory headroom exists.\n- Ensure global caps: set max_parallel_workers >= (expected concurrent parallel queries × this setting) and max_worker_processes high enough to avoid worker starvation.\n- Rebalance memory: each worker can consume work_mem per parallel node; lower work_mem or cap parallelism to prevent memory blowups under concurrency.\n- Verify effectiveness: use EXPLAIN (ANALYZE) to check Workers Planned/Launched; monitor CPU, context switches, and I/O saturation.\n- Favor moderate values for mixed OLTP/HTAP workloads (1–2) to reduce latency and overhead; consider 0 for strictly latency-critical workloads.\n- Keep parallel_leader_participation on (default) to utilize the leader CPU efficiently.\n- Reassess with changes in hardware, concurrency, or workload shape; parallel speedups plateau quickly beyond a few workers.",
+        "risks": [
+          "CPU saturation and excessive context switching under concurrent load, hurting overall throughput and latency.",
+          "Increased memory usage (work_mem × workers × parallel nodes), risking swap or OOM under high concurrency.",
+          "Diminishing returns or regressions from synchronization overhead, buffer churn, or I/O contention.",
+          "No effect if max_parallel_workers or max_worker_processes are too low, or if the planner cannot parallelize the query.",
+          "May exhaust background worker slots, impacting features that rely on workers (e.g., logical replication) if global limits are tight.",
+          "Higher power consumption from unnecessary parallelism; oversubscription wastes energy without performance gains."
+        ],
+        "confidence": "low"
+      }
+    },
+    "max_parallel_maintenance_workers": {
+      "name": "max_parallel_maintenance_workers",
+      "category": "critical",
+      "plan_entry": {
+        "name": "max_parallel_maintenance_workers",
+        "proposed": 4,
+        "reason": "Speeds index builds while controlling CPU usage"
+      },
+      "queries": [
+        "site:postgresql.org PostgreSQL 16 parallel query settings max_parallel_workers_per_gather",
+        "site:postgresql.org PostgreSQL 16 WAL settings max_wal_size min_wal_size wal_buffers documentation",
+        "site:postgresql.org autovacuum parameters PostgreSQL 16 documentation",
+        "site:postgresql.org maintenance_work_mem documentation",
+        "site:postgresql.org pg_stat_statements documentation shared_preload_libraries",
+        "site:docs.docker.com compose logging options max-size json-file",
+        "site:pgbouncer.github.io PgBouncer configuration pooling vs max_connections",
+        "site:postgresql.org vacuum_cost_limit documentation"
+      ],
+      "summary": {
+        "name": "max_parallel_maintenance_workers",
+        "category": "critical",
+        "summary": "Sets the maximum number of parallel workers that maintenance operations (e.g., CREATE INDEX/REINDEX, VACUUM with PARALLEL) can use. Higher values can significantly speed up index builds and some vacuum phases by using more CPU cores.",
+        "guidance": "For high-performance batches on fast storage, start at 4 if the server has sufficient vCPUs (≥8) and I/O bandwidth. Ensure max_parallel_workers (and max_worker_processes) are sized to accommodate this setting plus other parallel/query/background needs. Expect little or no benefit for operations that don’t support parallelism (e.g., CREATE INDEX CONCURRENTLY). Size maintenance_work_mem with the understanding that memory use can scale with the number of workers. On shared or latency-sensitive systems, reduce during peak hours to avoid stealing CPU from user queries; raise for off-hours maintenance windows. Monitor pg_stat_progress_create_index, VACUUM progress, I/O saturation, and query latency; adjust to match CPU core count and storage throughput. Prefer moderate settings on HDDs or saturated arrays; higher values are most effective on SSD/NVMe.",
+        "risks": [
+          "CPU saturation leading to higher query latency during maintenance",
+          "I/O contention and longer checkpoint or WAL replay times under heavy parallel builds",
+          "Increased memory pressure if each worker consumes maintenance_work_mem, risking swapping or OOM",
+          "Operations may stall or underutilize parallelism if max_parallel_workers is too low relative to this setting",
+          "No effect on unsupported operations (e.g., CREATE INDEX CONCURRENTLY), causing false expectations",
+          "Higher power consumption and potential thermal throttling with excessive parallelism"
+        ],
+        "confidence": "low"
+      }
+    },
+    "max_connections": {
+      "name": "max_connections",
+      "category": "critical",
+      "plan_entry": {
+        "name": "max_connections",
+        "proposed": 200,
+        "reason": "Provides capacity while keeping per-connection memory reasonable"
+      },
+      "queries": [
+        "site:postgresql.org PostgreSQL 16 parallel query settings max_parallel_workers_per_gather",
+        "site:postgresql.org PostgreSQL 16 WAL settings max_wal_size min_wal_size wal_buffers documentation",
+        "site:postgresql.org autovacuum parameters PostgreSQL 16 documentation",
+        "site:postgresql.org pg_stat_statements documentation shared_preload_libraries",
+        "site:docs.docker.com compose logging options max-size json-file",
+        "site:pgbouncer.github.io PgBouncer configuration pooling vs max_connections"
+      ],
+      "summary": {
+        "name": "max_connections",
+        "category": "critical",
+        "summary": "Sets the maximum number of concurrent client connections to the PostgreSQL server (default ~100). Increasing it boosts capacity but raises per-connection memory usage and contention; decreasing it limits concurrency. Changes require a server restart.",
+        "guidance": "High-performance profile: use a connection pooler (e.g., PgBouncer) and size max_connections just above your expected active concurrency rather than peak client count. A value around 200 is reasonable on modern hardware when pooling is used and memory is ample; without pooling, target roughly 2–4× CPU cores for truly active sessions to avoid context-switch and lock contention. Ensure OS file descriptor limits (ulimit/systemd LimitNOFILE) and kernel shared memory limits are sufficient. Remember each backend process has a non-trivial baseline memory footprint that scales with max_connections, and additional memory per active query (e.g., multiple work_mem allocations) can multiply usage. Consider reserving a few slots via superuser_reserved_connections. If you raise max_connections substantially, review related scaling structures (e.g., lock table size derived from max_locks_per_transaction) and size work_mem conservatively to prevent swap. Prefer pooling with transaction/statement pooling to keep backends hot and reduce idle process overhead for better throughput and energy efficiency.",
+        "risks": [
+          "Memory exhaustion or swapping due to higher per-backend memory footprint and multiplied work_mem usage, causing latency spikes or OOM kills",
+          "Increased LWLock/ProcArray contention and CPU context switching with many active backends, reducing throughput",
+          "Higher shared memory usage for lock tables and backend arrays; may hit kernel limits if not adjusted",
+          "Greater file descriptor consumption per backend; exceeding OS limits leads to I/O errors or connection failures",
+          "Connection storms at peak or during failover can saturate all slots, destabilizing performance and starving maintenance tasks",
+          "Idle-but-held connections waste resources and power; idle-in-transaction sessions also block vacuum and bloat tables",
+          "Raising value requires restart; mis-coordination can cause downtime or failed starts if resources are insufficient"
+        ],
+        "confidence": "low"
+      }
+    },
+    "wal_buffers": {
+      "name": "wal_buffers",
+      "category": "critical",
+      "plan_entry": {
+        "name": "wal_buffers",
+        "proposed": "16MB",
+        "reason": "Reduces WAL write amplification under high write throughput"
+      },
+      "queries": [
+        "site:postgresql.org PostgreSQL 16 runtime-config postgresql.conf configuration parameters",
+        "site:wiki.postgresql.org Tuning Your PostgreSQL Server",
+        "site:postgresql.org PostgreSQL 16 WAL settings max_wal_size min_wal_size wal_buffers documentation",
+        "site:postgresql.org checkpoint tuning checkpoint_timeout checkpoint_completion_target documentation",
+        "site:postgresql.org bgwriter settings bgwriter_lru_maxpages bgwriter_lru_multiplier",
+        "site:postgresql.org wal_compression documentation",
+        "site:postgresql.org synchronous_commit documentation durability",
+        "site:postgresql.org pg_test_fsync documentation",
+        "site:docs.wal-g.readthedocs.io wal-g PostgreSQL backup restore docker",
+        "site:postgresql.org temp_buffers documentation"
+      ],
+      "summary": {
+        "name": "wal_buffers",
+        "category": "critical",
+        "summary": "Amount of shared memory used to buffer Write-Ahead Log (WAL) data before it is written and flushed to disk. Larger buffers can reduce WAL write amplification and lock/contention overhead under heavy write concurrency, improving throughput and lowering CPU/syscall pressure.",
+        "guidance": "- High-performance baseline: set wal_buffers=16MB. For sustained high write throughput (many concurrent writers, bulk loads), consider 32–64MB; go higher only with evidence from monitoring.\n- Requires server restart (postmaster-level setting). Ensure OS shared memory limits accommodate the increase.\n- Monitor: enable log_checkpoints to review WAL write/flush activity; check pg_stat_wal (v14+) and system I/O stats for WAL device; watch for \"WAL buffers are full\" messages in logs.\n- If shared_buffers is large, the auto-tuned default may cap around 16MB; explicitly set a higher value only if WAL write contention is observed.\n- Complementary settings: tune wal_writer_delay and wal_writer_flush_after to balance flush frequency and write coalescing.",
+        "risks": [
+          "Over-allocation wastes shared memory and can reduce memory available to shared_buffers/OS cache, harming overall throughput.",
+          "Excessive values may create larger burst writes to WAL, increasing I/O latency/jitter on slower storage.",
+          "Server must restart to apply changes; coordination failure can cause avoidable downtime.",
+          "If OS shared memory limits (e.g., SHMMAX/SHMALL or huge pages) are too low, the server may fail to start.",
+          "Little to no benefit for read-heavy workloads; could marginally increase memory footprint and energy use without performance gains."
+        ],
+        "confidence": "medium"
+      }
+    }
+  }
+}

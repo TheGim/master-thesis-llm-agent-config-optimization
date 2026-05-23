@@ -1,0 +1,342 @@
+{
+  "meta": {
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-19T08:03:06.535316Z",
+    "source_run_id": "e75e83a6-1f92-4613-b2ef-b0891ba67b30"
+  },
+  "deployment": {
+    "tool_type": "service",
+    "mode": "docker-compose",
+    "rationale": "PostgreSQL is a long-running database service that listens on port 5432; Docker is available, so docker-compose provides isolated, reproducible, conflict-free deployment for high performance.",
+    "prerequisites": [
+      "docker",
+      "docker-compose-plugin"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "workers": 24,
+      "affinity": "0-11"
+    },
+    "memory": {
+      "cache_mb": 6144,
+      "limits": "12g"
+    },
+    "network": {
+      "ports": [
+        5432
+      ],
+      "backlog": 4096,
+      "keepalive": 60
+    },
+    "storage": {
+      "fs": "xfs",
+      "mount_opts": [
+        "noatime",
+        "nodiratime",
+        "attr2",
+        "inode64",
+        "logbufs=8"
+      ],
+      "logs_path": "/var/log/postgresql"
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "shared_buffers",
+        "proposed": "6144MB",
+        "reason": "Aligns with sizing decision cache_mb=6144 and ~37% of 16GB RAM for high cache hit rates"
+      },
+      {
+        "name": "effective_cache_size",
+        "proposed": "12GB",
+        "reason": "Signals planner that ~75% of RAM is available to cache (OS + shared_buffers) on a 16GB host"
+      },
+      {
+        "name": "work_mem",
+        "proposed": "32MB",
+        "reason": "Balances per-node sort/hash memory for high-performance while controlling total memory across concurrent sessions"
+      },
+      {
+        "name": "maintenance_work_mem",
+        "proposed": "2GB",
+        "reason": "Accelerates VACUUM/CREATE INDEX/ALTER operations for large tables"
+      },
+      {
+        "name": "max_connections",
+        "proposed": 200,
+        "reason": "Supports high concurrency; pair with a pooler to avoid excessive backend count"
+      },
+      {
+        "name": "max_worker_processes",
+        "proposed": 24,
+        "reason": "Matches sizing workers target and provides headroom for background/parallel workers"
+      },
+      {
+        "name": "max_parallel_workers",
+        "proposed": 12,
+        "reason": "Caps parallel workers to number of logical CPUs (12) for balanced parallelism"
+      },
+      {
+        "name": "max_parallel_workers_per_gather",
+        "proposed": 4,
+        "reason": "Good default for parallel query speedups without oversubscription"
+      },
+      {
+        "name": "checkpoint_timeout",
+        "proposed": "15min",
+        "reason": "Reduces checkpoint frequency to lower write amplification under high load"
+      },
+      {
+        "name": "max_wal_size",
+        "proposed": "16GB",
+        "reason": "Allows larger WAL runway to smooth I/O spikes on busy systems"
+      },
+      {
+        "name": "min_wal_size",
+        "proposed": "4GB",
+        "reason": "Prevents WAL recycling churn and reduces checkpoint pressure"
+      },
+      {
+        "name": "checkpoint_completion_target",
+        "proposed": 0.9,
+        "reason": "Spreads checkpoint I/O more evenly to reduce latency spikes"
+      },
+      {
+        "name": "wal_compression",
+        "proposed": "on",
+        "reason": "Cuts WAL volume for write-heavy workloads, improving throughput"
+      },
+      {
+        "name": "synchronous_commit",
+        "proposed": "on",
+        "reason": "Ensures durability while keeping predictable latency; turn off only if acceptable"
+      },
+      {
+        "name": "effective_io_concurrency",
+        "proposed": 200,
+        "reason": "Leverages SSD/NVMe parallelism to improve read-ahead and bitmap heap scans"
+      },
+      {
+        "name": "random_page_cost",
+        "proposed": 1.1,
+        "reason": "Tunes planner for SSD-like random I/O characteristics to favor index access appropriately"
+      }
+    ],
+    "recommended": [
+      {
+        "name": "wal_buffers",
+        "proposed": "16MB",
+        "reason": "Explicitly sets upper auto-tuned value to improve WAL write batching"
+      },
+      {
+        "name": "autovacuum_max_workers",
+        "proposed": 6,
+        "reason": "Increases vacuum throughput on a 12-vCPU system to keep bloat in check"
+      },
+      {
+        "name": "autovacuum_naptime",
+        "proposed": "30s",
+        "reason": "More responsive autovacuum cadence for active tables"
+      },
+      {
+        "name": "autovacuum_vacuum_cost_limit",
+        "proposed": 4000,
+        "reason": "Raises cost limit to allow faster vacuuming without excessive throttling"
+      },
+      {
+        "name": "autovacuum_vacuum_cost_delay",
+        "proposed": "2ms",
+        "reason": "Keeps autovacuum smooth while maintaining higher throughput"
+      },
+      {
+        "name": "default_statistics_target",
+        "proposed": 200,
+        "reason": "Improves plan quality for complex/large tables at modest analyze cost"
+      },
+      {
+        "name": "jit",
+        "proposed": "off",
+        "reason": "Reduces latency for OLTP-style queries; enable selectively for heavy analytics"
+      },
+      {
+        "name": "bgwriter_lru_maxpages",
+        "proposed": 1000,
+        "reason": "Increases background writer activity to reduce backend buffer writes"
+      },
+      {
+        "name": "bgwriter_lru_multiplier",
+        "proposed": 4.0,
+        "reason": "More aggressive background writing to smooth checkpoints"
+      },
+      {
+        "name": "shared_preload_libraries",
+        "proposed": "pg_stat_statements",
+        "reason": "Enables essential query performance diagnostics with low overhead"
+      },
+      {
+        "name": "pg_stat_statements.max",
+        "proposed": 10000,
+        "reason": "Allows tracking of more distinct statements under high concurrency"
+      },
+      {
+        "name": "pg_stat_statements.track",
+        "proposed": "all",
+        "reason": "Captures utility statements for fuller performance insight"
+      },
+      {
+        "name": "listen_addresses",
+        "proposed": "*",
+        "reason": "Accepts remote connections for production deployments"
+      },
+      {
+        "name": "port",
+        "proposed": 5432,
+        "reason": "Standard PostgreSQL port aligned with network sizing"
+      },
+      {
+        "name": "tcp_keepalives_idle",
+        "proposed": 60,
+        "reason": "Matches network keepalive requirement to detect dead peers promptly"
+      },
+      {
+        "name": "tcp_keepalives_interval",
+        "proposed": 10,
+        "reason": "Reasonable probe interval paired with 60s idle to fail fast"
+      },
+      {
+        "name": "tcp_keepalives_count",
+        "proposed": 6,
+        "reason": "Typical probe count balancing detection speed and spurious drops"
+      },
+      {
+        "name": "net.core.somaxconn",
+        "proposed": 4096,
+        "reason": "OS listen backlog sized per requirement to absorb connection bursts"
+      },
+      {
+        "name": "net.ipv4.tcp_max_syn_backlog",
+        "proposed": 4096,
+        "reason": "Larger SYN backlog to reduce drops under high connection rates"
+      },
+      {
+        "name": "huge_pages",
+        "proposed": "try",
+        "reason": "Potential TLB/CPU efficiency gains if available; safe fallback otherwise"
+      },
+      {
+        "name": "logging_collector",
+        "proposed": "on",
+        "reason": "Ensures logs are captured for troubleshooting and tuning"
+      },
+      {
+        "name": "log_destination",
+        "proposed": "csvlog",
+        "reason": "Structured logs with low overhead and easy ingestion"
+      },
+      {
+        "name": "log_directory",
+        "proposed": "/var/log/postgresql",
+        "reason": "Follows sizing decision logs_path and standard layout"
+      },
+      {
+        "name": "filesystem",
+        "proposed": "xfs",
+        "reason": "Recommended fs for high-performance workloads per sizing decision"
+      },
+      {
+        "name": "mount_options",
+        "proposed": [
+          "noatime",
+          "nodiratime",
+          "attr2",
+          "inode64",
+          "logbufs=8"
+        ],
+        "reason": "I/O-efficient XFS options to reduce metadata overhead and improve log throughput"
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "postgres",
+    "caps": [],
+    "tls": {
+      "enable": true,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/postgresql/postgresql-access.csv",
+      "error_log": "/var/log/postgresql/postgresql-error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": true,
+      "endpoint": "http://0.0.0.0:9187/metrics"
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv (WSL2)",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "PostgreSQL image/version to use (e.g., 16 or 17) and need to pin a specific tag",
+    "Whether docker compose plugin (v2) is installed and its version",
+    "Exact storage plan for PGDATA and WAL: Docker named volume on WSL2 ext4 vs Windows bind mount vs dedicated disk (/dev/sdf) formatted XFS",
+    "Is XFS with proposed mount options mandatory or is ext4 acceptable under WSL2 constraints",
+    "Whether /dev/sdf can be mounted via wsl --mount and persistently available",
+    "Workload profile (OLTP vs analytics), expected concurrency, and whether a connection pooler (pgBouncer) will be used",
+    "Target availability/RPO/RTO, replication needs, and backup/archiving requirements",
+    "TLS requirements for client connections and certificate management",
+    "Additional required extensions beyond pg_stat_statements (e.g., postgis, pg_partman)",
+    "Preference for logging to files (csvlog) vs stdout/stderr with Docker logging driver",
+    "Whether huge pages are supported/enabled in this WSL2 environment",
+    "Ability to persist and apply required sysctls (somaxconn, tcp_max_syn_backlog) under WSL2",
+    "Disk space quotas and expected data/WAL growth rates on the underlying Windows disk",
+    "Need to pin CPU affinity in docker-compose (cpuset_cpus: \"0-11\")"
+  ],
+  "risks": [
+    "WSL2 is not a production-grade environment for high-performance PostgreSQL; I/O and fs semantics/performance can be variable",
+    "Severe performance degradation if PGDATA/WAL are bind-mounted to Windows filesystems (/mnt/c or \\\\wsl$) instead of WSL2 ext4 or a dedicated Linux-formatted disk",
+    "Planned XFS + mount options likely cannot be guaranteed with Docker named volumes on WSL2; plan may deviate from sizing recommendations",
+    "Huge pages are typically unavailable or hard to use in Docker on WSL2; huge_pages=try may have no effect and produce warnings",
+    "max_worker_processes=24 exceeds available logical CPUs (12), risking oversubscription and context switching",
+    "work_mem=32MB with max_connections=200 can cause very high memory use under complex queries (per-node allocation), risking OOM; maintenance_work_mem=2GB amplifies spikes",
+    "shared_buffers=6GB and effective_cache_size=12GB on a 16GB host may starve OS and other services, especially with unlimited cgroup limits",
+    "effective_io_concurrency=200 may not map well to WSL2 VHDX-backed storage and could increase latency under load",
+    "Kernel/backlog tunings (somaxconn, tcp_max_syn_backlog) may not apply or persist in WSL2/Docker, reducing connection burst resilience",
+    "Logging to /var/log/postgresql inside a container can fill the filesystem without external rotation; diverges from container logging best practices",
+    "listen_addresses='*' without strict pg_hba.conf rules and TLS can expose the database to unauthorized access",
+    "WAL growth (max_wal_size=16GB) can rapidly expand the WSL2 VHDX, potentially exhausting Windows disk space unexpectedly",
+    "Aggressive autovacuum settings (more workers, higher cost limit) can compete with foreground I/O on already high iowait systems",
+    "Unlimited cgroup limits in docker-compose may allow the container to contend with the host and trigger OOM conditions",
+    "Limited swap (4GB) increases risk of OOM under memory pressure with the proposed settings"
+  ],
+  "next_steps": [
+    "Select and pin a PostgreSQL image tag (e.g., postgres:16-bullseye or 17) and confirm feature compatibility",
+    "Verify docker and docker compose (v2) availability: docker --version and docker compose version",
+    "Define docker-compose with resource controls: cpuset_cpus: \"0-11\", appropriate CPU shares/limits, memory limit (e.g., 12g), ulimits (nofile), and healthcheck; set restart: always",
+    "Choose storage carefully: use Docker named volumes on WSL2 ext4 or mount a dedicated disk; avoid Windows bind mounts for PGDATA/WAL",
+    "If XFS is mandatory, evaluate wsl --mount for /dev/sdf to format XFS and bind-mount into the container; if infeasible, consider migrating to a native Linux host/VM",
+    "Decide logging approach: either mount a volume for /var/log/postgresql with rotation or switch to log_destination=stderr and rely on Docker logging with size-limited log driver",
+    "Provide a mounted postgresql.conf (or env overrides) with the proposed parameters; enable shared_preload_libraries=pg_stat_statements and set pg_stat_statements.*",
+    "Right-size concurrency and memory: cap max_worker_processes to 12–16; start with work_mem 16–32MB and require a connection pooler; keep maintenance_work_mem high only during maintenance windows",
+    "Apply and verify sysctls (somaxconn=4096, tcp_max_syn_backlog=4096) on the WSL2 host; confirm effectiveness via sysctl -n; document limitations if not applied",
+    "Harden access: configure pg_hba.conf to allow only required subnets; enable TLS with proper certificates; avoid exposing 5432 beyond trusted networks",
+    "Set up backups and WAL archiving to external storage; validate base backup and perform a PITR test",
+    "Deploy monitoring: postgres_exporter, pg_stat_statements, log collection; add alerts for disk usage, checkpoints, bloat, replication lag, cache hit rates",
+    "Baseline performance with fio (storage) and pgbench (DB); adjust random_page_cost and effective_io_concurrency based on observed behavior",
+    "Ensure WSL2 and Docker start on Windows boot; test recovery after Windows reboot and validate data durability",
+    "Plan table-level autovacuum settings and maintenance routines (VACUUM/ANALYZE/REINDEX) and monitor bloat",
+    "Secure secrets handling for database credentials (Docker secrets or vault), not plain env vars in compose"
+  ]
+}

@@ -1,0 +1,154 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T02:58:19.574394Z",
+    "source_run_id": "57ad5ffc-f466-45b1-9f33-faf818c8851e"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "vpxenc is an on-demand CLI encoder, not a long-running service; bare-metal avoids container overhead and ensures optimal CPU feature use.",
+    "prerequisites": [
+      "libvpx-tools"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "--threads",
+        "proposed": 12,
+        "reason": "Match available logical CPUs to maximize parallelism on this 12-thread system."
+      },
+      {
+        "name": "--cpu-used",
+        "proposed": 8,
+        "reason": "Fastest good-quality speed setting for VP9; maximizes encoding throughput."
+      },
+      {
+        "name": "--row-mt",
+        "proposed": 1,
+        "reason": "Enable row-based multi-threading (VP9) for much better core scaling."
+      },
+      {
+        "name": "--tile-columns",
+        "proposed": 3,
+        "reason": "Creates 8 tiles (2^3) to increase parallelism and keep tiles reasonably large."
+      },
+      {
+        "name": "--codec",
+        "proposed": "vp9",
+        "reason": "Ensures VP9 encoder is used so row-mt and modern threading optimizations apply."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "--passes",
+        "proposed": 1,
+        "reason": "Single-pass is the fastest workflow; avoids second analysis pass."
+      },
+      {
+        "name": "--deadline",
+        "proposed": "good",
+        "reason": "Good-quality mode with speed-focused settings; faster than best and higher quality than realtime."
+      },
+      {
+        "name": "--end-usage",
+        "proposed": "cq",
+        "reason": "Constant-quality mode for predictable quality without 2-pass rate-control overhead."
+      },
+      {
+        "name": "--cq-level",
+        "proposed": 32,
+        "reason": "Typical CQ for fast encodes; adjust up/down to trade size/quality without affecting speed much."
+      },
+      {
+        "name": "--aq-mode",
+        "proposed": 1,
+        "reason": "Variance AQ improves perceptual quality at high speeds with minimal CPU cost."
+      },
+      {
+        "name": "--lag-in-frames",
+        "proposed": 16,
+        "reason": "Lower lookahead than default to trim CPU/memory while retaining some temporal filtering."
+      },
+      {
+        "name": "--kf-max-dist",
+        "proposed": 240,
+        "reason": "Longer GOP reduces frequency of costly keyframes, aiding throughput on long encodes."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "encoder",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.log",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Is libvpx-tools (vpxenc) actually installed and in PATH? Current detect_cmd failed; only libvpx7 library is confirmed.",
+    "Exact vpxenc/libvpx version and build options (row-mt, high-bit-depth, AVX2/NASM) on this system.",
+    "Target content characteristics and goals: resolutions, frame rates, quality/size targets, and required throughput (fps).",
+    "Whether encoding will run on true bare-metal Linux or remain under WSL2 (current kernel suggests WSL2).",
+    "Concurrency model: single job vs multiple parallel encodes; thread allocation per job.",
+    "Need for 10-bit/HDR output or specific profiles/compatibility requirements.",
+    "Input/output file locations (WSL2 ext4 vs /mnt/<drive> Windows paths) and expected storage throughput.",
+    "Tolerance for quality trade-offs at --cpu-used=8 and cq=32; acceptable artifact levels.",
+    "Whether bitrate caps are required (CQ mode may overshoot for some content).",
+    "Background workloads and scheduling/affinity expectations (system shows active CPU stress now).",
+    "Host power/thermal settings on Windows (governor, core parking, throttling).",
+    "Identity of processes bound to ports 80/443/8080 and their potential resource impact."
+  ],
+  "risks": [
+    "vpxenc may be missing (libvpx-tools not installed); detection of vpxenc --version failed.",
+    "Running under WSL2/Hyper-V can add overhead and may limit peak I/O or timer behavior versus true bare metal.",
+    "Severe I/O slowdown if inputs/outputs are on /mnt/<drive> Windows-mounted paths instead of WSL2 ext4 VHD.",
+    "High --threads with row-mt and many tiles can increase memory usage; multiple concurrent encodes risk swapping (only 4 GB swap).",
+    "Background CPU/disk load (e.g., stress-ng shown) will reduce and destabilize encoding throughput.",
+    "Distro libvpx on Ubuntu 22.04 may be older/slower than latest; missing optimizations can leave performance on the table.",
+    "--cpu-used=8 and long GOP (--kf-max-dist=240) may produce visible artifacts or cadence issues for some content if not reviewed.",
+    "CQ mode may violate bitrate constraints for bandwidth-limited workflows.",
+    "Unlimited cgroups allow vpxenc to monopolize CPU and memory, impacting other workloads.",
+    "Unknown daemons bound to 80/443/8080 could contend for CPU/disk and complicate performance troubleshooting."
+  ],
+  "next_steps": [
+    "Install and verify tools: apt-get install -y libvpx-tools; confirm vpxenc --version and vpxenc --help | grep -E 'row-mt|tile-columns'.",
+    "Benchmark on representative clips at target resolutions: run with --threads=12 --cpu-used=8 --row-mt=1 --tile-columns=3; record fps, CPU%, memory.",
+    "Compare tile/threads settings for scaling: test tile-columns=2 vs 3 and possibly --threads=10–12 to find best throughput on this CPU.",
+    "Place all test inputs/outputs on the WSL2 ext4 filesystem (e.g., under /home) and avoid /mnt/<drive> paths; measure I/O throughput.",
+    "Eliminate background load; stop stress and any heavy daemons; re-test to establish a clean performance baseline.",
+    "Validate quality: visually inspect outputs and compute metrics (PSNR/SSIM/VMAF); if artifacts are unacceptable, try --cpu-used=6–7 and/or adjust --cq-level.",
+    "If bitrate caps are needed, switch to --end-usage=vbr or cbr with an appropriate target and consider 2-pass for tighter control.",
+    "Assess concurrency: for multiple parallel encodes, partition threads (e.g., 2 jobs at --threads=6) to avoid oversubscription.",
+    "Host tuning under WSL2: set Windows power plan to High performance, disable core parking, and ensure adequate cooling; consider .wslconfig to bound/allocate resources.",
+    "Optionally build latest libvpx from source with NASM and -O3 -march=native to maximize AVX2/FMA usage; compare performance to distro package.",
+    "Monitor thermals and throttling during runs (Windows HWiNFO) and Linux-side resource usage (top, vmstat, iostat) to catch bottlenecks.",
+    "Investigate processes on ports 80/443/8080 and remove or limit them if they compete for resources during encoding."
+  ]
+}

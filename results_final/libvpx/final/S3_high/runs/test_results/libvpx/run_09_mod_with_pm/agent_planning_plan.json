@@ -1,0 +1,165 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T16:02:55.612387Z",
+    "source_run_id": "4f9566d8-4465-4d67-acb6-a66bfd72cdcc"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx (vpxenc/vpxdec) is an on-demand CLI encoder/decoder, not a service. Bare-metal maximizes performance and CPU feature usage without container overhead.",
+    "prerequisites": [
+      "libvpx-tools",
+      "libvpx-dev",
+      "pkg-config",
+      "nasm",
+      "build-essential"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable the slowest mode to maximize encoding speed."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "threads",
+        "proposed": 12,
+        "reason": "Match available CPU threads (12) to maximize parallelism."
+      },
+      {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable tile columns to increase parallel processing across cores."
+      },
+      {
+        "name": "rowTiling",
+        "proposed": 1,
+        "reason": "Enable row-based multi-threading for higher throughput."
+      },
+      {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "Single-pass encoding reduces computation time."
+      },
+      {
+        "name": "constantBitrate",
+        "proposed": 1,
+        "reason": "Use CBR for real-time friendly, faster rate control."
+      },
+      {
+        "name": "rtQuality",
+        "proposed": 1,
+        "reason": "Select real-time preset for maximum speed."
+      },
+      {
+        "name": "goodQuality",
+        "proposed": 0,
+        "reason": "Avoid slower 'good' mode when prioritizing speed."
+      },
+      {
+        "name": "autoAltRef",
+        "proposed": 0,
+        "reason": "Disable automatic alt-ref to reduce computational overhead."
+      },
+      {
+        "name": "noAltRef",
+        "proposed": 1,
+        "reason": "Explicitly disable alt-ref frames for faster encodes."
+      },
+      {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Disable ARNR filtering to minimize processing."
+      },
+      {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Avoid extra ARNR frames to keep encoding fast."
+      },
+      {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Prevent dynamic resizing overhead during encoding."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "libvpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/encode.access.log",
+      "error_log": "/var/log/libvpx/encode.error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv (WSL2 kernel 6.6.87.2-microsoft-standard-WSL2)",
+    "containers": [],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Is bare-metal Linux available/required, or must we remain on WSL2 despite the 'bare-metal' goal?",
+    "Exact libvpx version in use (vpxenc --version) and whether row-mt is supported by this build.",
+    "Whether libvpx-dev and pkg-config should be installed for building from source (pkg-config --modversion vpx currently fails).",
+    "Content characteristics: codec (VP8 vs VP9), resolutions, frame rates, target bitrates, latency constraints, and acceptable quality loss.",
+    "Throughput target (fps per stream) and number of concurrent encodes versus a single high-throughput encode.",
+    "I/O paths for inputs/outputs (WSL2 ext4 filesystem vs Windows-mounted /mnt/c) and storage performance expectations.",
+    "Acceptance of single-pass CBR real-time trade-offs (quality/efficiency vs speed) and whether occasional overshoot is acceptable.",
+    "Thermal and power limits on the host (cooling, Windows power plan) and tolerance for sustained 100% CPU.",
+    "Need for reproducible builds/versions vs using Ubuntu repo packages.",
+    "Whether non-encoder workloads (current stress-ng, Node processes) will be co-located during production runs."
+  ],
+  "risks": [
+    "Deployment is on WSL2 (Hyper-V) not true bare-metal, which can reduce and variabilize performance; goal profile explicitly seeks bare-metal.",
+    "High current CPU load (stress-ng) will contend with vpxenc and depress throughput/latency.",
+    "pkg-config detection for vpx fails, suggesting libvpx-dev not installed; building/tuning from source will be blocked.",
+    "Using --rt, CBR, no alt-ref, no ARNR, and single-pass will significantly reduce quality/efficiency at a given bitrate.",
+    "Proposed tile settings may underutilize 12 threads (tile-columns=1 => 2 columns); misconfiguration could also hurt efficiency on small resolutions.",
+    "Row-mt and other speed features may be unavailable or behave differently on older libvpx builds shipped with Ubuntu 22.04.",
+    "WSL2 cross-filesystem I/O (/mnt/c, /mnt/d, etc.) is slower and can bottleneck encoder throughput; antivirus/Defender on Windows can add overhead.",
+    "Thermal throttling on sustained AVX2-heavy load (i7-8086K) can reduce performance over time.",
+    "Open TCP ports (80/443/8080) with unknown processes increase attack surface; not required for CLI encoding runs.",
+    "Thread over-subscription or poor affinity can increase context switching and reduce effective fps.",
+    "Realtime rate control sensitivity to timer/scheduling jitter under virtualization may cause bitrate/latency variability.",
+    "Potential mismatch between CPU features and prebuilt binaries; although libvpx does runtime detection, distro builds may lag latest optimizations."
+  ],
+  "next_steps": [
+    "Decide on environment: if high-performance is mandatory, migrate to native Linux bare-metal; if staying on WSL2, set Windows power plan to High performance and ensure adequate cooling.",
+    "Install prerequisites for both runtime and potential source build: sudo apt-get update && sudo apt-get install -y libvpx-tools libvpx-dev pkg-config nasm build-essential.",
+    "Verify toolchain and features: vpxenc --version; vpxenc --help | grep -E 'row-mt|tile-columns|tile-rows'; pkg-config --modversion vpx.",
+    "Eliminate contention during tests: stop stress-ng and other heavy workloads; or reserve cores with taskset/numactl and adjust priority (nice/ionice).",
+    "Keep I/O on WSL2 ext4 filesystem (e.g., /home) and avoid /mnt/* paths; if large I/O is required, benchmark both paths; exclude working dirs from Windows AV scanning if permissible.",
+    "Baseline benchmark on target content (e.g., 1080p60 and/or 4K) varying threads and tiles: try --threads=12 --row-mt=1 with --tile-columns=3 (8 cols) and compare vs 2/4 to find best scaling.",
+    "Explicitly disable lookahead to align with no alt-ref: add --lag-in-frames=0 along with --auto-alt-ref=0 --arnr-strength=0 --arnr-maxframes=0.",
+    "Tune realtime speed vs quality: test --cpu-used values appropriate for --rt (e.g., 6–8) and validate bitrate stability with --end-usage=cbr.",
+    "Define and document acceptance criteria (fps, latency, VMAF/PSNR, bitrate error) for the chosen speed-focused settings.",
+    "If performance of repo package is insufficient, build latest libvpx from source with nasm, LTO, and runtime CPU detect; compare against Ubuntu package.",
+    "Assess thermal behavior over long runs; monitor frequencies/temps and adjust cooling/power settings as needed.",
+    "Audit and close unnecessary open ports (80/443/8080) or identify the owning processes; not needed for CLI encoding.",
+    "Plan concurrency: if running multiple encodes, set per-instance --threads and tiles to avoid oversubscription; e.g., fewer threads per instance across multiple jobs.",
+    "Record results and iterate: capture fps, CPU utilization, bitrate adherence, and quality metrics for each configuration to converge on the optimal preset for your content."
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "meta": {
+    "run_id": "cf353da9-1ccb-48c5-8ba0-2d04e247a20b",
+    "timestamp": "2026-04-21T08:21:24.201212Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx is a CLI encoder/decoder (vpxenc/vpxdec); per rules CLI tools must use bare-metal to avoid container overhead and maximize CPU optimizations. Ubuntu 22.04 uses apt.",
+    "tool_type": "cli"
+  },
+  "parameters": [
+    {
+      "name": "threads",
+      "category": "critical",
+      "value": "12",
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "cpu-used",
+      "category": "critical",
+      "value": "8",
+      "location": "command-line",
+      "format": "--cpu-used 8"
+    },
+    {
+      "name": "deadline",
+      "category": "recommended",
+      "value": "rt",
+      "location": "command-line",
+      "format": "--deadline rt"
+    },
+    {
+      "name": "tile-columns",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--tile-columns 1"
+    },
+    {
+      "name": "row-mt",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--row-mt 1"
+    },
+    {
+      "name": "arnr-strength",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-strength 0"
+    },
+    {
+      "name": "arnr-maxframes",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-maxframes 0"
+    },
+    {
+      "name": "resize-allowed",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--resize-allowed 0"
+    },
+    {
+      "name": "end-usage",
+      "category": "critical",
+      "value": "cbr",
+      "location": "command-line",
+      "format": "--end-usage cbr"
+    },
+    {
+      "name": "passes",
+      "category": "critical",
+      "value": "1",
+      "location": "command-line",
+      "format": "--passes 1"
+    }
+  ],
+  "config_files": [],
+  "steps": [],
+  "validation": {},
+  "rollback": {}
+}

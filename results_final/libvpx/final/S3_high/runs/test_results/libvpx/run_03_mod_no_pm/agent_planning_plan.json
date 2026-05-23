@@ -1,0 +1,163 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T11:42:23.457889Z",
+    "source_run_id": "cd47e1e1-a177-4e22-92d8-aab428e9305e"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx provides on-demand CLI encoders/decoders (vpxenc/vpxdec) and benefits from direct CPU feature access; containers add no value here.",
+    "prerequisites": [
+      "libvpx-tools"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "--codec",
+        "proposed": "vp9",
+        "reason": "Enable VP9 features (row-mt, tiles) that scale well across many threads for higher throughput."
+      },
+      {
+        "name": "--threads",
+        "proposed": 12,
+        "reason": "Match the 12 logical CPU threads to maximize parallelism."
+      },
+      {
+        "name": "--row-mt",
+        "proposed": 1,
+        "reason": "Row-based multi-threading greatly improves VP9 encoding speed on multi-core CPUs."
+      },
+      {
+        "name": "--tile-columns",
+        "proposed": 3,
+        "reason": "Creates 2^3=8 tile columns; with row-mt this provides ample parallel work for 12 threads."
+      },
+      {
+        "name": "--cpu-used",
+        "proposed": 8,
+        "reason": "Aggressive speed setting for VP9 to favor throughput over compression efficiency."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "--tile-rows",
+        "proposed": 1,
+        "reason": "Adds 2 tile rows to further increase parallelism without excessive overhead."
+      },
+      {
+        "name": "--passes",
+        "proposed": 1,
+        "reason": "Single-pass avoids second-pass analysis for faster completion."
+      },
+      {
+        "name": "--end-usage",
+        "proposed": "cq",
+        "reason": "Constant-quality mode is simpler than VBR/CBR and is faster for offline encoding."
+      },
+      {
+        "name": "--cq-level",
+        "proposed": 32,
+        "reason": "Reasonable default CQ for one-pass speed-focused encodes; adjust to taste."
+      },
+      {
+        "name": "--lag-in-frames",
+        "proposed": 0,
+        "reason": "Disables lookahead to reduce analysis time and latency."
+      },
+      {
+        "name": "--aq-mode",
+        "proposed": 0,
+        "reason": "Disables adaptive quantization to save CPU cycles."
+      },
+      {
+        "name": "--static-thresh",
+        "proposed": 1000,
+        "reason": "Skips coding of very static blocks to reduce work (speed optimization)."
+      },
+      {
+        "name": "--kf-max-dist",
+        "proposed": 240,
+        "reason": "Fewer keyframes reduces keyframe analysis cost and can improve throughput."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "vpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.log",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Input characteristics: resolution, frame rate, bit depth, chroma format, content type (animation vs live-action).",
+    "Latency and quality targets: is constant-quality (CQ) acceptable or is CBR/VBR/low-latency required?",
+    "Compatibility requirements: VP9 profile/level constraints for target players/platforms.",
+    "Acceptable quality trade-offs with --cpu-used=8 and --aq-mode=0.",
+    "Whether high bit-depth (10-bit) VP9 output is needed and if the installed libvpx build supports it.",
+    "Exact libvpx/vpxenc version and feature support (row-mt, tile limits).",
+    "Planned storage paths for input/output (Linux filesystem vs /mnt/c on WSL2).",
+    "Whether concurrent workloads (node services, others) must remain running during encoding.",
+    "Tolerance for performance variability introduced by WSL2 vs true bare-metal.",
+    "Thermal/cooling headroom of the i7-8086K under sustained 12-thread load.",
+    "Need for development headers/pkg-config (pkg-config detection for vpx failed; is building/linking required?).",
+    "Security/ownership of the listeners on ports 80/443/8080 and whether they are required."
+  ],
+  "risks": [
+    "WSL2 virtualization can cause variable CPU scheduling, timer behavior, and potential frequency capping vs native bare-metal, impacting throughput.",
+    "Current high CPU contention (stress-ng-cpu and other processes) will reduce encoding performance and consistency.",
+    "I/O penalties if reading/writing via /mnt/c (Windows filesystem bridge) instead of the WSL2 ext4 filesystem.",
+    "Open listeners on ports 80/443/8080 by unknown processes increase attack surface and may consume resources.",
+    "Aggressive speed settings (--cpu-used=8, --aq-mode=0, --lag-in-frames=0) may produce noticeable visual degradation compared to expectations.",
+    "Tile over-partitioning (tile-columns=3, tile-rows=1) can add overhead and increase blocking artifacts on lower resolutions.",
+    "Long keyframe interval (--kf-max-dist=240) can harm seekability and quality on scene changes.",
+    "pkg-config detection for vpx failed; missing libvpx-dev/pkg-config would block future builds or integrations.",
+    "Sustained full-core load on i7-8086K may trigger thermal throttling, reducing sustained fps.",
+    "Memory pressure during 4K/8K encodes with many threads/tiles could cause swapping; WSL2 swap/memory defaults may be insufficient.",
+    "Hyperthreading may not scale linearly; 12-thread single process might be suboptimal vs multiple encodes with fewer threads each.",
+    "Ubuntu 22.04 libvpx package may lag behind upstream performance improvements; leaving performance on the table."
+  ],
+  "next_steps": [
+    "Eliminate contention: stop stress-ng and nonessential services during benchmarks; ensure minimal background load.",
+    "Verify encoder/version and features: run `vpxenc --version` and `vpxenc --help` to confirm row-mt/tiles support and note the exact libvpx version.",
+    "Use WSL2 Linux filesystem (e.g., under /home) for inputs/outputs; avoid /mnt/c to prevent I/O overhead.",
+    "Benchmark with proposed flags on representative clips at target resolutions; record fps, CPU%, temps; compare with: (a) tile-columns=2 for 1080p, (b) tile-rows=0, (c) --threads 10-12 to find best throughput.",
+    "Quality check: compare outputs at --cpu-used 6-8 and --aq-mode 0 vs 1 to confirm acceptable visual quality for your content.",
+    "Consider throughput tuning: test two parallel encodes at ~6 threads each vs one 12-thread encode to see which yields higher aggregate fps.",
+    "Thermal/power: set Windows host to High/Ultimate performance, ensure adequate cooling, and monitor temps/clocks during long runs.",
+    "WSL2 resources: set ~/.wslconfig with processors=12, memory (e.g., 12-14GB), and increase swap (e.g., 8-16GB) if handling high-res content; restart WSL.",
+    "CPU affinity: optionally pin with `taskset -c 0-11 vpxenc ...` to reduce scheduling jitter; measure impact.",
+    "Ports hygiene: identify listeners with `ss -ltpn`/`lsof -i` and disable services not needed for encoding.",
+    "If building or integrating later: install `libvpx-dev` and `pkg-config` to resolve detection failures.",
+    "Consider building libvpx from source with `--enable-avx2 --enable-vp9-highbitdepth` and `-O3 -march=native` for maximum performance; validate against packaged build.",
+    "Confirm final parameters by use case: if live/CBR needed, switch from `--end-usage=cq` and tune buffer/bitrate/lag accordingly.",
+    "Automate and log: create a wrapper script that records command line, encoder version, fps, and system telemetry for reproducible performance tracking."
+  ]
+}

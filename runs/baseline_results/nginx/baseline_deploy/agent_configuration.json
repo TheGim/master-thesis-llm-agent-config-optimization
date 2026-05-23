@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "target": "nginx",
+    "mode": "baseline"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "tool_type": "service"
+  },
+  "parameters": [],
+  "config_files": [
+    {
+      "path": "nginx.conf",
+      "type": "nginx",
+      "content": "# nginx configuration for baseline random sampling\n# Parameters from Feature Model: nginx\n\nuser nginx;\nworker_processes 3;\n\nerror_log /var/log/nginx/error.log notice;\npid /run/nginx.pid;\n\nevents {\n    worker_connections 1024;\n    multi_accept off;\n}\n\nhttp {\n    include /etc/nginx/mime.types;\n    default_type application/octet-stream;\n\n    access_log /var/log/nginx/access.log;\n\n    # Binary options from Feature Model\n    sendfile off;\n    tcp_nopush on;\n    tcp_nodelay on;\n\n    # Keepalive\n    keepalive_timeout 1;\n\n    # Compression\n    gzip on;\n    gzip_comp_level 5;\n\n    include /etc/nginx/conf.d/*.conf;\n}\n"
+    }
+  ]
+}

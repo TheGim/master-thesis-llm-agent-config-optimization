@@ -1,0 +1,171 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T10:32:43.971794Z",
+    "source_run_id": "dc9b6d44-8284-4011-84fd-c69118eed31c"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx is a command-line encoder/decoder (vpxenc/vpxdec) run on-demand; it is not a daemon. Bare-metal avoids container overhead and allows full CPU-specific optimizations for highest performance.",
+    "prerequisites": [
+      "libvpx-tools",
+      "libvpx-dev (for development/pkg-config)",
+      "build-essential (if building from source)",
+      "nasm (or yasm) (if building from source)",
+      "pkg-config (if building or linking)"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "--codec",
+        "proposed": "vp9",
+        "reason": "Enables VP9 features required for fast parallelism (tiles, row-mt)."
+      },
+      {
+        "name": "--threads",
+        "proposed": 12,
+        "reason": "Matches available logical CPUs to maximize parallel encode throughput."
+      },
+      {
+        "name": "--row-mt",
+        "proposed": 1,
+        "reason": "Enables row-based multi-threading for better core utilization on VP9."
+      },
+      {
+        "name": "--tile-columns",
+        "proposed": 3,
+        "reason": "Creates 8 column tiles; combined with tile-rows provides enough tiles to keep 12 threads busy."
+      },
+      {
+        "name": "--tile-rows",
+        "proposed": 1,
+        "reason": "Adds 2 row tiles; total tiles = 16, ensuring ample parallel work for 12 threads."
+      },
+      {
+        "name": "--cpu-used",
+        "proposed": 8,
+        "reason": "High speed setting for VP9 good mode; prioritizes throughput over quality."
+      },
+      {
+        "name": "--deadline",
+        "proposed": "good",
+        "reason": "Fast encode mode without the severe compromises of realtime."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "--passes",
+        "proposed": 1,
+        "reason": "Single-pass minimizes work and latency; fastest option."
+      },
+      {
+        "name": "--lag-in-frames",
+        "proposed": 0,
+        "reason": "Disables lookahead to reduce computation and latency."
+      },
+      {
+        "name": "--auto-alt-ref",
+        "proposed": 0,
+        "reason": "Skips alt-ref frame generation to save CPU time."
+      },
+      {
+        "name": "--aq-mode",
+        "proposed": 0,
+        "reason": "Disables adaptive quantization to reduce analysis overhead."
+      },
+      {
+        "name": "--sb-size",
+        "proposed": "64",
+        "reason": "Uses largest superblocks for faster processing."
+      },
+      {
+        "name": "--deadline",
+        "proposed": "realtime",
+        "reason": "If maximum speed is the only goal and quality can drop further, realtime is fastest."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "vpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.jsonl",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Is bare-metal deployment required or is WSL2 acceptable for the performance target?",
+    "Exact libvpx version and build flags (AVX2, high bitdepth, runtime CPU detection) of the installed vpxenc",
+    "Whether 10-bit VP9/high-bitdepth is required",
+    "Target resolutions, frame rates, and content complexity",
+    "Desired rate control strategy (CQ vs CBR/VBR) and acceptable quality/latency targets",
+    "Whether --sb-size is supported by this vpxenc VP9 build",
+    "Need for libvpx-dev and pkg-config for development (pkg-config detection currently fails)",
+    "Whether Docker will be used at runtime (conflicts with bare-metal performance goal)",
+    "I/O location for inputs/outputs (WSL2 Linux filesystem vs /mnt/<drive>) and throughput expectations",
+    "Host thermal/power limits and turbo behavior under sustained load",
+    "Policy for background workloads (current system shows heavy CPU contention)",
+    "Whether CPU affinity/pinning is desired for consistent results",
+    "Final choice between --deadline=good and --deadline=realtime (conflicting proposals)",
+    "Memory headroom at target resolutions with tiling and threading (especially for 4K/8K)",
+    "Required pixel formats/color subsampling (I420 vs 4:4:4) and their impact",
+    "Interaction of row-mt with tile/thread settings on target content"
+  ],
+  "risks": [
+    "Running under WSL2 (Hyper-V) deviates from bare-metal plan and may limit performance tuning (governor/perf counters)",
+    "pkg-config --modversion vpx fails; missing libvpx-dev will break builds/integration",
+    "Conflicting --deadline settings (good vs realtime) may cause unintended mode selection",
+    "--sb-size may be invalid for VP9 in vpxenc; could error or be ignored silently",
+    "Over-threading with row-mt + many tiles may hurt performance on lower resolutions",
+    "Aggressive speed settings (--cpu-used=8, no alt-ref, no lookahead, AQ off) may yield unacceptable quality",
+    "High current CPU load (stress-ng) will skew benchmarks and reduce throughput",
+    "WSL2 cross-filesystem I/O (/mnt/ paths) can bottleneck encode I/O",
+    "Thermal throttling under sustained 12-thread workloads reducing sustained fps",
+    "Distro binary may not be as fast as a tuned source build (LTO, -march=native)",
+    "Unknown listeners on ports 80/443/8080 could consume resources or indicate background services",
+    "Potential oversubscription if internal threading exceeds available logical CPUs"
+  ],
+  "next_steps": [
+    "Decide on environment: move to native Linux for true bare-metal or accept/document WSL2 limitations",
+    "Install prerequisites: sudo apt-get install -y libvpx-tools libvpx-dev nasm build-essential pkg-config",
+    "Verify features: vpxenc --version and vpxenc --help | grep -E 'row-mt|tile|cpu-used'; run a smoke encode; drop --sb-size if unsupported",
+    "Benchmark representative clips: sweep --cpu-used (6–9), --threads (8–12), --tile-columns (2–3), --tile-rows (0–1), with/without --row-mt; record fps and quality (VMAF/PSNR)",
+    "Choose rate control and deadline mode; if CQ, set --end-usage=cq and --cq-level; if CBR/VBR, set --target-bitrate and buffer params",
+    "Confirm bit-depth needs; if 10-bit required, verify support or rebuild libvpx with --enable-vp9-highbitdepth and AVX2",
+    "Ensure inputs/outputs reside on WSL2 Linux filesystem (not /mnt/<drive>) to avoid I/O penalties",
+    "Eliminate background load during tests/production (stop stress-ng and nonessential services); consider taskset and nice to prioritize vpxenc",
+    "Monitor temps/clocks to detect throttling; adjust cooling or Windows power plan to High performance",
+    "Optionally build libvpx from source with -O3 -march=native -flto and validate speedup vs distro package",
+    "Right-size tiles to resolution (e.g., tile-columns=2 for 1080p, 3 for 4K; minimal tile-rows unless needed)",
+    "Document final command lines and create repeatable scripts; capture logs and metrics",
+    "Recheck pkg-config after installing dev package to ensure downstream builds succeed",
+    "Audit and disable unnecessary services listening on ports 80/443/8080 if not needed"
+  ]
+}

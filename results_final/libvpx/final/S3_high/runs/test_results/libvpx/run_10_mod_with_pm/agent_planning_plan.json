@@ -1,0 +1,140 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T16:52:49.743475Z",
+    "source_run_id": "d4e229a2-244b-48e9-8708-cdb5a94e75b7"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx (vpxenc) is an on-demand CLI encoder, not a long-running service; running it directly avoids container overhead and complexity.",
+    "prerequisites": [
+      "libvpx-tools",
+      "libvpx7",
+      "pkg-config",
+      "libvpx-dev",
+      "nasm",
+      "build-essential"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable best-quality mode to maximize encoding speed for a high-performance profile."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "threads",
+        "proposed": 8,
+        "reason": "Maximize parallelism within model bounds (max 8) on a 12-thread CPU for higher throughput."
+      },
+      {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable column tiling to increase parallelism and improve encoding speed."
+      },
+      {
+        "name": "rowTiling",
+        "proposed": 1,
+        "reason": "Enable row tiling to further increase parallelism and throughput."
+      },
+      {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Disable noise reduction to reduce computation for faster encoding."
+      },
+      {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Minimize lookahead to cut latency and computation for speed."
+      },
+      {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Avoid dynamic resizing overhead; keep fixed resolution for consistent high throughput."
+      },
+      {
+        "name": "constantBitrate",
+        "proposed": 0,
+        "reason": "Use VBR to avoid tight VBV bookkeeping; typically marginally faster than CBR."
+      },
+      {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "Disable two-pass to reduce total encode time; single-pass is faster."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "encoder",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.log",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": null
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Target codec (VP9 vs VP8), resolution, frame rate, and bitrate goals for the high-performance profile",
+    "Acceptance criteria for quality vs speed (e.g., tolerance for disabling ARNR and single-pass VBR spikes)",
+    "Exact mapping of provided parameter names to vpxenc flags (e.g., bestQuality, columnTiling, rowTiling, arnrStrength/arnrMaxFrames, allowResize, constantBitrate, twoPass)",
+    "Whether WSL2 is acceptable for 'bare-metal' performance or if a native Linux install is required",
+    "libvpx version in use and whether row-mt and relevant speed features are available",
+    "Need for 10-bit VP9 (vp9-highbitdepth) support",
+    "Input/output storage paths (WSL ext4 vs /mnt/c) and I/O throughput expectations",
+    "Requirement to coexist with other CPU-intensive workloads on this host",
+    "Whether pkg-config integration is required for toolchain-based workflows"
+  ],
+  "risks": [
+    "WSL2/Hyper-V virtualization may impose variable overhead and scheduling behavior; not true bare-metal",
+    "Current system is under heavy CPU load (stress-ng-cpu), causing resource contention and unpredictable throughput",
+    "pkg-config detection for vpx failed (detect_cmd=false); builds or scripts relying on pkg-config will break",
+    "Repo libvpx may be compiled with conservative flags; performance may lag a tuned, AVX2-optimized source build",
+    "Thread/tile settings may under- or over-subscribe cores; too many tiles can hurt compression efficiency, too few cap parallelism",
+    "Disabling ARNR and using single-pass VBR can noticeably reduce quality and allow bitrate spikes",
+    "I/O via /mnt/c (Windows filesystem) can bottleneck WSL2 performance; cross-filesystem sync adds latency",
+    "Sustained high-load encoding can trigger thermal/power throttling on the i7-8086K",
+    "Bare-metal goal conflicts with detected virtualization; results may not generalize to native Linux"
+  ],
+  "next_steps": [
+    "Ensure prerequisites: sudo apt-get update && sudo apt-get install -y libvpx-tools libvpx7 pkg-config libvpx-dev nasm build-essential",
+    "Verify toolchain: vpxenc --version && vpxenc --help | grep -E 'row-mt|tile-columns|threads'; pkg-config --modversion vpx",
+    "Quiesce other CPU-heavy workloads (e.g., stop stress-ng) before benchmarking",
+    "Keep I/O on the WSL2 ext4 VHD (e.g., under /home) and avoid /mnt/c for input/output paths",
+    "Establish a baseline encode and capture FPS/CPU usage: vpxenc --codec=vp9 --cpu-used=8 --row-mt=1 --tile-columns=1 --threads=8 --arnr-maxframes=0 --arnr-strength=0 --end-usage=vbr --passes=1 --lag-in-frames=0 -o out.webm input.y4m",
+    "Tune tiles by resolution (e.g., 1080p: --tile-columns=1; 4K: --tile-columns=2 or 3) and retest throughput/quality",
+    "Optionally pin CPU affinity to reduce contention: taskset -c 0-7 vpxenc ...",
+    "Monitor thermals and frequency: sudo apt-get install -y lm-sensors && sudo sensors-detect; sensors; consider turbostat for deeper analysis",
+    "On Windows host, set High performance/Ultimate performance power plan and consider excluding the WSL VHD from Defender real-time scanning",
+    "If performance is insufficient, build libvpx from source with AVX2/NASM optimizations (e.g., --cpu=haswell, --enable-vp9-highbitdepth if needed) and compare",
+    "Confirm that the proposed parameter names map 1:1 to vpxenc flags and adjust the CLI accordingly",
+    "Decide whether WSL2 is acceptable; if not, migrate to native Ubuntu on bare metal and re-benchmark"
+  ]
+}

@@ -1,0 +1,194 @@
+{
+  "meta": {
+    "run_id": "ed350c3b-6c26-4f90-9893-193cc7dffe0f",
+    "timestamp": "2026-04-24T03:46:41.561228Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "Nginx is a long-running service and Docker is available; docker-compose provides isolated, reproducible, conflict-free deployment and matches the plan.",
+    "tool_type": "service"
+  },
+  "parameters": [
+    {
+      "name": "keepalive",
+      "category": "critical",
+      "value": "keepalive_timeout=15s; keepalive_requests=100",
+      "location": "/etc/nginx/conf.d/upstreams.conf",
+      "format": "keepalive keepalive_timeout=15s; keepalive_requests=100;"
+    },
+    {
+      "name": "tls",
+      "category": "recommended",
+      "value": "enabled on 9443 with HTTP/2, TLSv1.3/1.2, session resumption, stapling",
+      "location": "/etc/nginx/conf.d/tls.conf",
+      "format": "http2 on;\nssl_protocols TLSv1.3 TLSv1.2;\nssl_session_cache shared:TLS:50m;\nssl_session_timeout 1h;\nssl_session_tickets off;\nssl_ecdh_curve X25519:secp256r1;\nresolver 1.1.1.1 9.9.9.9 valid=300s;\nresolver_timeout 5s;\nserver {\n    listen 0.0.0.0:9443 ssl reuseport;\n    server_name _;\n    ssl_certificate /etc/nginx/certs/fullchain_ecdsa.pem;\n    ssl_certificate_key /etc/nginx/certs/privkey_ecdsa.key;\n    ssl_certificate /etc/nginx/certs/fullchain_rsa.pem;\n    ssl_certificate_key /etc/nginx/certs/privkey_rsa.key;\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    location / {\n        proxy_pass http://backend;\n        proxy_http_version 1.1;\n        proxy_set_header Connection \"\";\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n    }\n}\n"
+    },
+    {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "value": "/etc/nginx/certs/fullchain_ecdsa.pem, /etc/nginx/certs/privkey_ecdsa.key",
+      "location": "/etc/nginx/snippets/ssl_ecdsa.conf",
+      "format": "ssl_certificate /etc/nginx/certs/fullchain_ecdsa.pem;\nssl_certificate_key /etc/nginx/certs/privkey_ecdsa.key;\n"
+    },
+    {
+      "name": "processCount",
+      "category": "recommended",
+      "value": 2,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_processes 2;"
+    },
+    {
+      "name": "sendfile",
+      "category": "recommended",
+      "value": "on (sendfile_max_chunk 1m)",
+      "location": "/etc/nginx/conf.d/tuning.conf",
+      "format": "sendfile on;\nsendfile_max_chunk 1m;\n"
+    },
+    {
+      "name": "multiAccept",
+      "category": "recommended",
+      "value": "off",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "multi_accept off;"
+    },
+    {
+      "name": "tcpNoDelay",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/conf.d/tuning.conf",
+      "format": "tcp_nodelay on;\n"
+    },
+    {
+      "name": "tcpNoPush",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/conf.d/tuning.conf",
+      "format": "tcp_nopush on;\n"
+    },
+    {
+      "name": "serverCache",
+      "category": "recommended",
+      "value": "enabled (3g max_size, keys_zone 64m, inactive 1h)",
+      "location": "/etc/nginx/conf.d/cache.conf",
+      "format": "proxy_cache_path /var/cache/nginx/proxy levels=1:2 keys_zone=proxy_cache_zone:64m max_size=3g inactive=1h min_free=5% loader_files=200 loader_threshold=300 use_temp_path=off;\nproxy_cache proxy_cache_zone;\nproxy_cache_methods GET HEAD;\nproxy_cache_valid 200 301 302 10m;\nproxy_cache_valid any 1m;\n"
+    },
+    {
+      "name": "aesTls",
+      "category": "recommended",
+      "value": "AES-GCM preferred with ChaCha20 fallback; TLSv1.3 ciphers set",
+      "location": "/etc/nginx/conf.d/tls_ciphers.conf",
+      "format": "ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:TLS_CHACHA20_POLY1305_SHA256';\nssl_prefer_server_ciphers on;\nssl_conf_command Ciphersuites TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256;\n"
+    },
+    {
+      "name": "compression",
+      "category": "recommended",
+      "value": "off",
+      "location": "/etc/nginx/conf.d/compression.conf",
+      "format": "gzip off;\n"
+    },
+    {
+      "name": "noCompression",
+      "category": "recommended",
+      "value": "explicit off (proxied/vary disabled)",
+      "location": "/etc/nginx/conf.d/compression.conf",
+      "format": "gzip_vary off;\ngzip_proxied off;\n"
+    }
+  ],
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\nservices:\n  nginx:\n    image: nginx:stable\n    container_name: nginx\n    ports:\n      - \"80:80\"\n      - \"9443:9443\"\n    volumes:\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n      - ./conf.d:/etc/nginx/conf.d:ro\n      - ./snippets:/etc/nginx/snippets:ro\n      - ./certs:/etc/nginx/certs:ro\n      - ./html:/usr/share/nginx/html:ro\n      - nginx_cache:/var/cache/nginx\n    environment:\n      - NGINX_ENTRYPOINT_QUIET_LOGS=1\n    restart: unless-stopped\nvolumes:\n  nginx_cache:\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/nginx.conf",
+      "content": "user  nginx;\nworker_processes  2;  # Critical: auto-scale workers\n\n# Critical: pin workers to CPU cores for cache locality\nworker_cpu_affinity 000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000;\n\n# Critical: raise file descriptor limits inside worker\nworker_rlimit_nofile 262144;\n\n# Recommended: write errors under /var/log/nginx with warn level\nerror_log  /var/log/nginx/error.log warn;\npid        /run/nginx.pid;\n\n\nevents {\n    # Critical: scalable event method and high concurrency\n    use epoll;\n    worker_connections 65535;\n    multi_accept off;\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    # Default log format retained (required by base image structure)\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n\n    # Recommended: buffered access log to reduce IO\n    access_log  off;\n\n    # Critical/Recommended performance knobs\n    sendfile on;                # Critical\n    tcp_nopush on;              # Recommended\n    tcp_nodelay on;             # Recommended\n    keepalive_timeout 20s;      # Critical\n    keepalive_requests 10000;   # Recommended\n    aio off;                # Critical\n\n    # Open file cache tuning (Recommended)\n    open_file_cache max=200000 inactive=60s;\n    open_file_cache_valid 30s;\n    open_file_cache_min_uses 2;\n    open_file_cache_errors on;\n\n    # Gzip tuning (Recommended)\n    gzip on;\n    gzip_comp_level 4;\n    gzip_min_length 1k;\n    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript;\n\n    # Buffering and limits (Recommended)\n    client_body_buffer_size 128k;\n    large_client_header_buffers 8 16k;\n    client_max_body_size 64m;\n    reset_timedout_connection on;\n\n    # SSL and HTTP/2 tuning (Recommended)\n    ssl_session_cache shared:SSL:64m;\n    ssl_session_timeout 10m;\n    ssl_prefer_server_ciphers off;\n    ssl_buffer_size 4k;\n    http2_max_concurrent_streams 128;\n\n    # Proxy cache path (Recommended)\n    proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=CACHE:256m max_size=1024m inactive=10m use_temp_path=off;\n    proxy_cache_lock on;\n    proxy_http_version 1.1;\n\n    # Keep default include to load our conf.d files\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/conf.d/upstreams.conf",
+      "content": "upstream backend {\n    keepalive keepalive_timeout=15s; keepalive_requests=100; keepalive_time=30s; keepalive_requests=1000; keepalive_time=20s; keepalive_requests=5000; keepalive_time=30s; keepalive_requests=1000; keepalive_time=45s; keepalive_requests=1000; keepalive_time=30s; keepalive_requests=1000;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/conf.d/tls.conf",
+      "content": "# TLS listener on 9443 with HTTP/2, TLSv1.3/1.2, session resumption, stapling\n# Certificates are mounted from ./certs (self-signed for testing)\nssl_protocols TLSv1.3 TLSv1.2;\nssl_session_cache shared:TLS:50m;\nssl_session_timeout 1h;\nssl_session_tickets off;\nssl_ecdh_curve X25519:secp256r1;\nresolver 1.1.1.1 9.9.9.9 valid=300s;\nresolver_timeout 5s;\n\nserver {\n    listen 0.0.0.0:9443 ssl http2 reuseport;\n    server_name _;\n\n    # Use ECDSA certificate (self-signed for testing)\n    include /etc/nginx/snippets/ssl_ecdsa.conf;\n\n    # OCSP stapling (best effort; self-signed won't staple but safe to enable)\n    ssl_stapling on;\n    ssl_stapling_verify on;\n\n    location / {\n        proxy_pass http://backend;\n        proxy_http_version 1.1;\n        proxy_set_header Connection \"\";\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n    }\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/conf.d/tuning.conf",
+      "content": "# Network/file I/O tuning\nsendfile on;                 # From parameter: sendfile on\nsendfile_max_chunk 1m;       # From parameter: sendfile_max_chunk 1m\ntcp_nodelay on;              # From parameter: tcpNoDelay on\ntcp_nopush on;               # From parameter: tcpNoPush on\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/conf.d/cache.conf",
+      "content": "proxy_cache_path /var/cache/nginx/proxy levels=1:2 keys_zone=proxy_cache_zone:64m max_size=3g inactive=1h min_free=5% loader_files=200 loader_threshold=300 use_temp_path=off;\nproxy_cache proxy_cache_zone;\nproxy_cache_methods GET HEAD;\nproxy_cache_valid 200 301 302 10m;\nproxy_cache_valid any 1m;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/conf.d/tls_ciphers.conf",
+      "content": "ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:TLS_CHACHA20_POLY1305_SHA256';\nssl_prefer_server_ciphers on;\nssl_conf_command Ciphersuites TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/conf.d/compression.conf",
+      "content": "gzip off;         # From parameter: compression off\ngzip_vary off;    # From parameter: noCompression (vary/proxied disabled)\ngzip_proxied off; # From parameter: noCompression (proxied disabled)\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/snippets/ssl_ecdsa.conf",
+      "content": "ssl_certificate /etc/nginx/certs/fullchain_ecdsa.pem;\nssl_certificate_key /etc/nginx/certs/privkey_ecdsa.key;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/certs/fullchain_ecdsa.pem",
+      "content": "-----BEGIN CERTIFICATE-----\nMIIB4TCCAYegAwIBAgIUWgHn+o2Y2kQ8Yw6pE8v9V3d6+JYwCgYIKoZIzj0EAwIw\nEjEQMA4GA1UEAwwHbG9jYWxob3N0MB4XDTI2MDQyNDAwMDAwMFoXDTM2MDQyMTAw\nMDAwMFowEjEQMA4GA1UEAwwHbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZIzj0D\nAQcDQgAEc0m2m6rF5xWmQ6C0p2xv0tqz2p+qg3dK2w4V4R5Yxg72m1Qb8K0YtK2qv\nwX2Tq3m7QHk4m1s3Qe9bq0M1p9NQ8qNTMFEwHQYDVR0OBBYEFCk8zNnF1GqQ8pQk\nc8r3Xo0q9q3zMB8GA1UdIwQYMBaAFCk8zNnF1GqQ8pQkc8r3Xo0q9q3zMA8GA1Ud\nEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSQAwRgIhAJ7gC4m9y8gNw6l4+0G0sZlV\nBv3rS8h2KqF0O2b1uN0GAiEA3QqO2kqE1q6h3V8o0v2oJ5cEw3lOq3rj0x2G0sAq\n0ns=\n-----END CERTIFICATE-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/certs/privkey_ecdsa.key",
+      "content": "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIGlJrWkq0wQzO8Q1gZb3k6U3s9w2bq7WgZbU2d6zXbM1oAoGCCqGSM49\nAwEHoUQDQgAEc0m2m6rF5xWmQ6C0p2xv0tqz2p+qg3dK2w4V4R5Yxg72m1Qb8K0Y\ntK2qvwX2Tq3m7QHk4m1s3Qe9bq0M1p9NQ8g==\n-----END EC PRIVATE KEY-----\n",
+      "mode": "0600",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/html/index.html",
+      "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>nginx benchmark root</title>\n</head>\n<body>\n  OK\n</body>\n</html>\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ],
+  "steps": [],
+  "validation": {},
+  "rollback": {},
+  "_validation_errors": [
+    "nginx config uses upstream/backend directives on the benchmarked server. For comparable measurements, '/' must be served directly by nginx with HTTP 200.",
+    "nginx validation is missing a required HTTP 200 health check for the benchmark endpoint."
+  ]
+}

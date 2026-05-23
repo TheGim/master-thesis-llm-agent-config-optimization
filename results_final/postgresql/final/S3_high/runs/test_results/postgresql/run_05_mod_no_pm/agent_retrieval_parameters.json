@@ -1,0 +1,324 @@
+{
+  "meta": {
+    "run_id": "ce8bb63d-2125-46ed-a547-ac39bf1aed0a",
+    "timestamp": "2026-04-19T19:21:46.444183Z",
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_05_mod_no_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_05_mod_no_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "cpu.workers": {
+      "name": "cpu.workers",
+      "category": "critical",
+      "plan_entry": {
+        "name": "cpu.workers",
+        "proposed": 24,
+        "reason": "Matches sizing decision to allow up to 24 background/parallel workers"
+      },
+      "queries": [
+        "site:postgresql.org/docs/14/ autovacuum parameters autovacuum_naptime autovacuum_work_mem autovacuum_max_workers",
+        "site:postgresql.org/docs/14/ parallel query settings max_parallel_workers max_worker_processes max_parallel_workers_per_gather"
+      ],
+      "summary": {
+        "name": "cpu.workers",
+        "category": "critical",
+        "summary": "Tuning knob for the maximum number of concurrent background/parallel workers the database can use. Often maps to PostgreSQL limits like max_worker_processes and max_parallel_workers. Higher values can raise parallel query throughput and background task concurrency, but increase CPU, memory, and I/O pressure.",
+        "guidance": "This is not a standard PostgreSQL GUC, but typically represents the intended cap for parallel/background workers. For high-performance profiles: if proposing 24, ensure the host has at least 24 vCPUs and sufficient memory/I/O. Map it conservatively: set max_parallel_workers to ~24 for OLAP-heavy workloads; keep max_worker_processes >= max_parallel_workers plus headroom for autovacuum, logical replication workers, and WAL senders (e.g., max_worker_processes = 24 + sum(other workers) + 4–8 safety margin). Keep max_parallel_workers_per_gather moderate (2–4, up to 6–8 for large scans) to avoid per-query over-parallelization. Some related parameters require a restart (e.g., max_worker_processes, max_parallel_workers). Validate with workload tests: monitor CPU run-queue length, context switches, wait events, and query latency under peak. If saturation or regression occurs, back off in steps (e.g., reduce parallel workers by 4–8). For mixed OLTP/OLAP, consider reserving 20–30% CPU headroom (set parallel workers to ~70–80% of cores). Be mindful of per-worker memory (work_mem times concurrent workers) and shared buffers pressure; adjust work_mem accordingly. From an energy efficiency standpoint, avoid oversubscription; favor fewer, well-utilized workers over many idle or thrashing workers.",
+        "risks": [
+          "CPU oversubscription leading to high context switching and increased latency",
+          "Memory pressure or OOM due to per-worker work_mem and temporary data usage",
+          "I/O contention and longer checkpoint/writeback times under heavy parallelism",
+          "Lock/latch contention and diminishing returns when too many workers run in parallel",
+          "Starvation of critical background tasks (autovacuum, replication) if headroom is not reserved",
+          "Higher power draw and potential thermal throttling with excessive concurrency"
+        ],
+        "confidence": "low"
+      }
+    },
+    "cpu.affinity": {
+      "name": "cpu.affinity",
+      "category": "critical",
+      "plan_entry": {
+        "name": "cpu.affinity",
+        "proposed": "0-11",
+        "reason": "Pin Postgres to 12 logical CPUs available for predictable performance"
+      },
+      "queries": [
+        "site:postgresql.org/docs/14/ parallel query settings max_parallel_workers max_worker_processes max_parallel_workers_per_gather"
+      ],
+      "summary": {
+        "name": "cpu.affinity",
+        "category": "critical",
+        "summary": "Not a native PostgreSQL parameter. Represents binding PostgreSQL postmaster and its child processes to a fixed set of CPUs (e.g., 0-11) to improve predictability by reducing scheduler jitter and improving cache locality.",
+        "guidance": "Implement at the OS/service layer. On Linux with systemd: create a drop-in for postgresql.service with [Service] CPUAffinity=0-11, then systemctl daemon-reload and restart PostgreSQL so all forked backends inherit the mask. Verify with taskset -pc <pid>. Alternatives: use cgroups/cpuset (e.g., systemd set-property CPUAffinity=0-11), Docker/Kubernetes cpuset-cpus, or start the postmaster with taskset so all children inherit. Choose CPUs within the same NUMA node when possible; consider pairing with NUMA memory policy (e.g., systemd NUMAPolicy/NUMAMask or numactl) to keep memory local. Size the allowed CPU set to match expected parallelism (max_worker_processes, max_parallel_workers, autovacuum workers, replication, background I/O). Leave headroom CPUs for the OS and co-located services. On Windows, set process affinity via service manager or wrapper tools. Changing affinity typically requires a restart to ensure all processes adopt the new mask.",
+        "risks": [
+          "Throughput loss and higher latency if too few CPUs are allocated for the workload concurrency.",
+          "NUMA imbalance if the CPU range spans nodes, increasing memory access latency.",
+          "Hyperthread contention if binding mostly to sibling SMT threads instead of distinct cores.",
+          "Starving the OS or co-located services, causing I/O and network hiccups under load.",
+          "Conflicts with container or systemd cgroup cpuset settings (double pinning or mismatched masks).",
+          "Misconfiguration on heterogeneous/HA nodes where CPU indexes differ, leading to startup failure or degraded performance.",
+          "Potentially lower energy efficiency if pinned CPUs are kept active and prevent deeper idle states or high single-core turbo.",
+          "Operational complexity: changes may not affect already-running backends without a full service restart."
+        ],
+        "confidence": "low"
+      }
+    },
+    "systemd.CPUAffinity": {
+      "name": "systemd.CPUAffinity",
+      "category": "critical",
+      "plan_entry": {
+        "name": "systemd.CPUAffinity",
+        "proposed": "0-11",
+        "reason": "Apply CPU pinning at the service level to enforce affinity"
+      },
+      "queries": [
+        "site:postgresql.org/docs/14/ parallel query settings max_parallel_workers max_worker_processes max_parallel_workers_per_gather"
+      ],
+      "summary": {
+        "name": "systemd.CPUAffinity",
+        "category": "critical",
+        "summary": "Pins postgresql.service processes to a specific CPU set (e.g., 0-11) via systemd, improving cache locality, reducing cross-socket migrations, and stabilizing latency for high-performance workloads. Effective for isolating PostgreSQL from noisy neighbors and can also improve energy efficiency by allowing non-pinned CPUs to idle.",
+        "guidance": "Choose a CPU set that matches your topology: prefer CPUs within a single NUMA node and include full SMT pairs; verify with lscpu and /sys/devices/system/cpu/online. Align PostgreSQL concurrency (max_worker_processes, autovacuum_max_workers, max_parallel_workers, and expected active backends) so peak runnable tasks do not exceed pinned CPUs, and leave 1–2 CPUs headroom for OS/IO. Apply as a drop-in override for postgresql.service ([Service] CPUAffinity=0-11), then systemctl daemon-reload and restart; on newer systemd, consider AllowedCPUs= for cgroup-level limits and use CPUAffinity within that subset. Validate at runtime with taskset -p -c and Cpus_allowed_list in /proc/<pid>/status; watch run queues (mpstat/vmstat) and NUMA locality (numastat). Co-ordinate with IRQ affinity and storage/NIC interrupt CPUs to keep IO paths local. If consolidating for power, monitor frequencies/thermals; pinning may let other CPUs enter deeper idle states.",
+        "risks": [
+          "Over-constraining the CPU set can cause run-queue buildup and reduce throughput/raise latency under load.",
+          "Cross-NUMA or cross-socket pinning can increase remote memory access and degrade performance.",
+          "Mismatch with PostgreSQL parallel/worker settings can lead to oversubscription and CPU contention.",
+          "Reduced scheduler flexibility may worsen performance under bursty or mixed workloads.",
+          "Conflicts or surprises with systemd AllowedCPUs/CPUQuota/CPUWeight or container cgroup limits can narrow the effective CPU set.",
+          "CPU topology or hotplug changes (e.g., CPU offlining, BIOS changes, SMT toggling) can invalidate the configured IDs and cause suboptimal performance or startup errors.",
+          "If storage/network IRQs are handled on different CPUs, IO latency can increase due to cross-CPU wakeups.",
+          "Concentrating load on few cores can increase local heat and trigger thermal throttling, hurting sustained performance."
+        ],
+        "confidence": "low"
+      }
+    },
+    "memory.cache_mb": {
+      "name": "memory.cache_mb",
+      "category": "critical",
+      "plan_entry": {
+        "name": "memory.cache_mb",
+        "proposed": 4096,
+        "reason": "Allocate 4GB shared buffers as per sizing for hot working set"
+      },
+      "queries": [
+        "site:postgresql.org/docs/14/ shared_buffers effective_cache_size work_mem tuning",
+        "site:postgresql.org/docs/14/runtime-config-resource.html huge_pages shared memory",
+        "site:docs.docker.com/engine/reference/run/ docker run --cpuset-cpus --memory --ulimit examples",
+        "site:docs.docker.com/compose compose file shm_size shared memory"
+      ],
+      "summary": {
+        "name": "memory.cache_mb",
+        "category": "critical",
+        "summary": "Not a native PostgreSQL GUC. Likely a site-specific or tooling abstraction used to size the database cache (commonly mapped to shared_buffers and/or effective_cache_size). A value like 4096 sets a 4GB cache target for a hot working set.",
+        "guidance": "- Verify what this parameter controls in your configuration framework. PostgreSQL itself will not recognize memory.cache_mb; ensure it translates to valid settings (typically shared_buffers and/or effective_cache_size).\n- If mapped to shared_buffers: size at about 15–25% of RAM for general OLTP; 4GB is reasonable on hosts with ≥16GB RAM. Changing shared_buffers requires a restart. Consider huge_pages=try/on for large values to reduce overhead.\n- If mapped to effective_cache_size: set to roughly 50–75% of total RAM (including OS page cache). 4GB may be conservative on larger servers.\n- Validate include order if using include_dir: only the last value read applies. Place this in a memory.conf file that is not overridden later.\n- Check logs after change for unrecognized parameter errors. Monitor cache hit ratio (blks_hit vs blks_read), IO latency, checkpoint duration, and OS memory pressure; adjust gradually.\n- Ensure total memory budget (shared_buffers + concurrent work_mem + maintenance_work_mem + autovacuum + extension caches) fits RAM without swapping.",
+        "risks": [
+          "Unrecognized parameter may cause startup failure or be ignored depending on version/tooling, leaving the server misconfigured.",
+          "Oversizing cache can trigger OS memory pressure, swapping/OOM, longer checkpoints, and higher latency.",
+          "Undersizing cache increases disk IO, reducing throughput and potentially raising energy consumption.",
+          "Misordered include files can override the intended value, leading to unpredictable performance.",
+          "Large shared buffers without huge pages or on NUMA systems can increase CPU overhead and fragmentation.",
+          "Setting 4GB on small-RAM hosts can starve the OS page cache and WAL subsystem, harming write performance."
+        ],
+        "confidence": "low"
+      }
+    },
+    "systemd.MemoryMax": {
+      "name": "systemd.MemoryMax",
+      "category": "critical",
+      "plan_entry": {
+        "name": "systemd.MemoryMax",
+        "proposed": "10G",
+        "reason": "Cap Postgres memory to 10G in cgroup to prevent host pressure"
+      },
+      "queries": [
+        "site:postgresql.org/docs/14/ shared_buffers effective_cache_size work_mem tuning",
+        "site:postgresql.org/docs/14/ checkpoint_timeout checkpoint_completion_target max_wal_size min_wal_size wal_buffers",
+        "site:postgresql.org/docs/14/ autovacuum parameters autovacuum_naptime autovacuum_work_mem autovacuum_max_workers",
+        "site:postgresql.org/docs/14/ parallel query settings max_parallel_workers max_worker_processes max_parallel_workers_per_gather",
+        "site:postgresql.org/docs/14/runtime-config-resource.html huge_pages shared memory",
+        "site:postgresql.org/docs/14/runtime-config-connection.html max_connections superuser_reserved_connections",
+        "site:docs.docker.com/engine/reference/run/ docker run --cpuset-cpus --memory --ulimit examples",
+        "site:man7.org proc fs file-max nofile ulimit",
+        "site:docs.docker.com/compose compose file shm_size shared memory",
+        "site:pgbouncer.org configuration pool_mode max_client_conn pgbouncer.ini"
+      ],
+      "summary": {
+        "name": "systemd.MemoryMax",
+        "category": "critical",
+        "summary": "Sets a hard cgroup memory limit for postgresql.service. Caps total memory (including page cache) used by PostgreSQL processes to prevent host-wide pressure, but too-low values cause reclaim or cgroup OOM kills that hurt performance and availability.",
+        "guidance": "- Size the cap from measured peaks: shared_buffers + per-backend baseline (≈10–30 MB) + active work_mem use (work_mem × concurrent sorts/joins × parallelism) + autovacuum/background workers + maintenance_work_mem during maintenance + headroom for page cache (often 20–50% of shared_buffers depending on workload).\n- For a 10G cap on a high-performance host, keep shared_buffers ≤ ~5–6G unless concurrency and work_mem are tightly controlled; otherwise reduce work_mem, max_connections, and use a pooler.\n- Prefer cgroup v2; enable MemoryAccounting=yes. Consider MemoryHigh at 85–95% of MemoryMax to trigger reclaim before OOM, and set MemorySwapMax=0 (or small) to avoid swap thrash in latency-sensitive setups.\n- Monitor and iterate: watch memory.current, memory.events (oom_kill), and systemd-cgtop; test under peak load and during VACUUM/CREATE INDEX.\n- Apply via a systemd drop-in for postgresql.service (or the instance unit), then daemon-reload and restart to enforce the limit.",
+        "risks": [
+          "Cgroup OOM kills may terminate backends or the postmaster, causing crash recovery and downtime.",
+          "Aggressive page reclaim and file-cache eviction increase I/O latency and reduce throughput.",
+          "VACUUM/ANALYZE/CREATE INDEX may slow or fail due to memory cap, increasing temp file I/O and wear.",
+          "Misalignment with PostgreSQL settings (shared_buffers, work_mem, maintenance_work_mem, max_connections) causes unpredictable memory spikes exceeding the cap.",
+          "Kernel accounting nuances (e.g., page cache and shared memory charged to the cgroup) can push usage over expectations.",
+          "Overly high cap defeats isolation and can starve other services; overly low cap reduces energy efficiency by causing thrash and extra I/O."
+        ],
+        "confidence": "low"
+      }
+    },
+    "network.ports": {
+      "name": "network.ports",
+      "category": "critical",
+      "plan_entry": {
+        "name": "network.ports",
+        "proposed": [
+          5432
+        ],
+        "reason": "Expose the standard Postgres port as per sizing"
+      },
+      "queries": [
+        "site:postgresql.org/docs/14/auth-pg-hba-conf.html pg_hba.conf client authentication examples",
+        "site:postgresql.org/docs/14/runtime-config-client.html tcp_keepalives_idle tcp_keepalives_interval tcp_keepalives_count",
+        "site:postgresql.org/docs/14/runtime-config-connection.html listen_addresses port",
+        "site:kernel.org ip-sysctl net.ipv4.tcp_keepalive_time net.ipv4.tcp_keepalive_intvl net.ipv4.tcp_keepalive_probes",
+        "site:man7.org Linux man-pages tcp SOMAXCONN listen backlog net.core.somaxconn"
+      ],
+      "summary": {
+        "name": "network.ports",
+        "category": "critical",
+        "summary": "Defines which TCP ports are exposed for PostgreSQL. PostgreSQL listens on a single TCP port (default 5432) for client and replication traffic; clients and tunnels commonly target 5432. Keep the exposed set minimal to reduce attack surface and overhead.",
+        "guidance": "For high-performance deployments, expose only TCP 5432 to the smallest set of required subnets or front-end load balancers. Prefer Unix domain sockets for local applications to avoid TCP overhead. Ensure postgresql.conf port matches 5432 and set listen_addresses appropriately. Align firewalls, security groups, SELinux, container/pod port mappings, and load balancer health checks to 5432/TCP only. If you use a connection pooler (e.g., PgBouncer), expose its port separately (commonly 6432) and keep the PostgreSQL backend (5432) restricted to the pooler’s network. Avoid changing from 5432 unless there is a concrete operational need; if you must, coordinate client DSNs, monitoring, and backups. If remote access is required, enable TLS on 5432 or terminate TLS at a trusted proxy; SSH tunnels are acceptable for ad hoc access but do not encrypt traffic on intermediate hops beyond the tunnel endpoints. Validate exposure with ss/netstat and end-to-end connection tests. Minimize the number of open ports and prefer sockets to reduce latency, CPU usage, and energy consumption.",
+        "risks": [
+          "Exposing 5432 publicly increases attack surface, risking unauthorized access and data breaches",
+          "Firewall or security group misconfiguration can block or intermittently drop database traffic",
+          "Changing the port breaks client connections, monitoring, and backups if not coordinated",
+          "Port conflicts prevent PostgreSQL from starting or cause it to bind to an unintended interface",
+          "Operating without TLS on exposed ports risks credential and data leakage in transit",
+          "TLS or SSH tunneling overhead can reduce throughput and increase CPU usage at high TPS",
+          "Relying on SSH tunnels may leave segments between bastion and DB unencrypted and reduce observability",
+          "SELinux, container, or cloud NACL mismatches on the chosen port cause hard-to-diagnose outages",
+          "Accidental IPv6 exposure on the port can bypass IPv4-only firewall rules"
+        ],
+        "confidence": "medium"
+      }
+    },
+    "network.backlog": {
+      "name": "network.backlog",
+      "category": "critical",
+      "plan_entry": {
+        "name": "network.backlog",
+        "proposed": 2048,
+        "reason": "Backlog target for high burst connection acceptance"
+      },
+      "queries": [
+        "site:postgresql.org/docs/14/auth-pg-hba-conf.html pg_hba.conf client authentication examples",
+        "site:postgresql.org/docs/14/runtime-config-client.html tcp_keepalives_idle tcp_keepalives_interval tcp_keepalives_count",
+        "site:postgresql.org/docs/14/runtime-config-connection.html listen_addresses port",
+        "site:kernel.org ip-sysctl net.ipv4.tcp_keepalive_time net.ipv4.tcp_keepalive_intvl net.ipv4.tcp_keepalive_probes",
+        "site:man7.org Linux man-pages tcp SOMAXCONN listen backlog net.core.somaxconn"
+      ],
+      "summary": {
+        "name": "network.backlog",
+        "category": "critical",
+        "summary": "Effective TCP listen queue depth for PostgreSQL’s server socket. Higher values absorb short connection bursts and reduce refused connections, improving spike resilience and steady throughput. PostgreSQL has no GUC for this; the effective backlog is governed by the OS (e.g., net.core.somaxconn) and, if used, systemd socket Backlog, with the minimum of these taking effect.",
+        "guidance": "- Target value: 2048 for high-burst acceptance.\n- Linux sysctl: set net.core.somaxconn=2048 (or higher than your chosen backlog) and ensure net.ipv4.tcp_max_syn_backlog >= 4096 to accommodate handshake bursts. Persist via /etc/sysctl.d/*.conf and apply with sysctl -p.\n- Systemd (if socket-activated): set Backlog=2048 in the PostgreSQL .socket unit, or disable socket activation so postgres listens directly. Restart socket/service to apply.\n- Restart PostgreSQL after changing OS/systemd backlog so the listen() call picks up the new limit.\n- Validate: sysctl -n net.core.somaxconn; sysctl -n net.ipv4.tcp_max_syn_backlog; ss -lnt sport = :5432 to confirm the advertised backlog; monitor /proc/net/netstat (TcpExt ListenOverflows/ListenDrops) for drops.\n- Coordinate upstream components (load balancers, proxies like pgbouncer/HAProxy) to have equal or larger backlogs; prefer connection pooling to curb burstiness and reduce CPU/energy from connection churn.",
+        "risks": [
+          "Larger queues can hide saturation and increase tail latency, causing clients to wait longer and potentially hit timeouts.",
+          "More pending sockets increase kernel memory usage and can raise CPU activity under floods, reducing energy efficiency.",
+          "If systemd Backlog or OS somaxconn is lower than the desired value, the effective backlog will be silently capped.",
+          "Does not fix capacity limits (e.g., max_connections); may still yield 'too many connections' errors once accepted.",
+          "Under SYN floods/misconfigurations, higher backlogs can prolong overload; ensure rate limiting/SYN cookies and proper firewalling."
+        ],
+        "confidence": "low"
+      }
+    },
+    "network.keepalive": {
+      "name": "network.keepalive",
+      "category": "critical",
+      "plan_entry": {
+        "name": "network.keepalive",
+        "proposed": 120,
+        "reason": "Keep connections alive under NAT/load balancers"
+      },
+      "queries": [
+        "site:postgresql.org/docs/14/auth-pg-hba-conf.html pg_hba.conf client authentication examples",
+        "site:postgresql.org/docs/14/runtime-config-client.html tcp_keepalives_idle tcp_keepalives_interval tcp_keepalives_count",
+        "site:postgresql.org/docs/14/runtime-config-connection.html listen_addresses port",
+        "site:kernel.org ip-sysctl net.ipv4.tcp_keepalive_time net.ipv4.tcp_keepalive_intvl net.ipv4.tcp_keepalive_probes",
+        "site:man7.org Linux man-pages tcp SOMAXCONN listen backlog net.core.somaxconn"
+      ],
+      "summary": {
+        "name": "network.keepalive",
+        "category": "critical",
+        "summary": "Controls TCP keepalive behavior for PostgreSQL connections to prevent idle sessions from being dropped by NATs/load balancers and to detect dead peers sooner. Typically maps to tcp_keepalives_idle (seconds before first probe) and related keepalive parameters.",
+        "guidance": "For high-performance and robust connectivity behind NAT/LB, set tcp_keepalives_idle ≈ 120s (or lower than the LB/NAT idle timeout), tcp_keepalives_interval 15–30s, and tcp_keepalives_count 3–5. Ensure clients using libpq also enable keepalives (keepalives=1; keepalives_idle/interval/count as needed). Reload the server (SIGHUP) after changes. Validate against your infrastructure’s idle timeouts (e.g., cloud LBs often 60–350s); choose values that send at least one probe before the device’s cutoff. Avoid overly aggressive settings on very large connection counts to limit network/CPU wakeups. Prefer connection pooling to reduce long-idle connections. Note: On some OSes, very low values may be clamped or ignored; for local Unix socket connections, keepalives do not apply.",
+        "risks": [
+          "Increased network chatter and CPU wakeups, reducing energy efficiency on busy systems with many connections.",
+          "Overly aggressive probes can cause premature disconnects on congested or flaky networks, impacting long-running transactions.",
+          "OS-specific limits may clamp or ignore very low values, leading to inconsistent behavior across servers.",
+          "Large deployments with many idle sessions may experience measurable overhead if probe frequency is too high.",
+          "Gives a false sense of safety if upstream devices drop flows regardless of TCP keepalives or require app-level heartbeats."
+        ],
+        "confidence": "low"
+      }
+    },
+    "storage.fs": {
+      "name": "storage.fs",
+      "category": "critical",
+      "plan_entry": {
+        "name": "storage.fs",
+        "proposed": "ext4",
+        "reason": "Use ext4 for mature, reliable, high-performance baseline"
+      },
+      "queries": [
+        "site:postgresql.org/docs/14/ effective_io_concurrency random_page_cost SSD",
+        "site:learn.microsoft.com wsl2 docker performance linux filesystem /mnt/c",
+        "site:man7.org proc fs file-max nofile ulimit",
+        "site:fio.readthedocs.io fio quick start iops latency",
+        "site:ioping.io ioping linux install usage"
+      ],
+      "summary": {
+        "name": "storage.fs",
+        "category": "critical",
+        "summary": "Selects the filesystem for PostgreSQL data (PGDATA) and WAL. For high-performance and robust operation on Linux, ext4 is a proven baseline with predictable latency and low CPU overhead. XFS is a strong alternative for very large databases and highly parallel I/O. Avoid CoW filesystems (e.g., btrfs/ZFS) unless carefully tuned.",
+        "guidance": "- Default choice: ext4 for PGDATA and pg_wal on dedicated, enterprise SSD/NVMe. Use separate filesystems or devices for data and WAL to reduce I/O contention.\n- Mount options (ext4/XFS): use relatime (default) or noatime to cut metadata writes; keep write barriers/safe caching enabled unless storage has verified power-loss protection; avoid continuous discard; run periodic fstrim instead on SSDs.\n- Layout/tuning: align filesystem to RAID/NVMe characteristics (mkfs stride/stripe-width for ext4; sunit/swidth for XFS) to minimize write amplification; size readahead conservatively for OLTP (e.g., 128–512 KB) and increase only if large sequential scans dominate; ensure queue depths and scheduler policies match device guidance.\n- XFS specifics: consider XFS for heavy parallel write workloads and very large filesystems; ensure CoW/reflink features are disabled for database directories or at filesystem creation to avoid fragmentation/latency spikes; enable inode64 on large filesystems.\n- CoW filesystems: if using btrfs/ZFS, disable CoW on database and WAL directories, match record/page size to 8 KB (ZFS recordsize), and test thoroughly; expect higher CPU and write amplification without tuning.\n- Consistency: do not disable journaling or barriers for performance; rely on PostgreSQL fsync semantics; verify storage honors cache flushes.\n- Energy efficiency: prefer ext4 (or well-tuned XFS) for lower CPU overhead; disable atime updates and avoid continuous discard; keep WAL on fast, low-latency media to shorten commit stalls.",
+        "risks": [
+          "Disabling write barriers or using unsafe write caching can cause data loss on power failure.",
+          "Running data and WAL on the same busy filesystem/device increases latency and reduces throughput.",
+          "Using CoW filesystems (btrfs/ZFS) without disabling CoW and tuning may cause fragmentation, latency spikes, and high CPU usage.",
+          "Misaligned filesystem/RAID striping increases write amplification and degrades performance.",
+          "Mounting with discard (continuous TRIM) can hurt performance on some SSDs; prefer periodic fstrim.",
+          "Using noatime may break tools that depend on atime semantics.",
+          "Choosing data=writeback or non-journaled modes on ext4/XFS risks corruption of file metadata after crashes."
+        ],
+        "confidence": "low"
+      }
+    },
+    "storage.mount_opts": {
+      "name": "storage.mount_opts",
+      "category": "critical",
+      "plan_entry": {
+        "name": "storage.mount_opts",
+        "proposed": [
+          "noatime",
+          "nodiratime"
+        ],
+        "reason": "Reduce metadata writes on read-heavy workloads"
+      },
+      "queries": [
+        "site:postgresql.org/docs/14/ effective_io_concurrency random_page_cost SSD",
+        "site:learn.microsoft.com wsl2 docker performance linux filesystem /mnt/c",
+        "site:fio.readthedocs.io fio quick start iops latency",
+        "site:ioping.io ioping linux install usage"
+      ],
+      "summary": {
+        "name": "storage.mount_opts",
+        "category": "critical",
+        "summary": "Filesystem mount options for PostgreSQL data/WAL/tablespace volumes. Using noatime (and, historically, nodiratime) disables access-time updates on reads, reducing inode metadata writes. This can lower I/O amplification and latency on read-heavy workloads and slightly improve energy efficiency.",
+        "guidance": "- Prefer noatime; on modern Linux it implies nodiratime, so specifying both is redundant but harmless.\n- Apply consistently to all PostgreSQL storage paths: PGDATA, pg_wal (if separate), and all tablespace mountpoints.\n- Configure in /etc/fstab (e.g., ext4/xfs: defaults,noatime) and remount or reboot to take effect; verify via /proc/mounts or findmnt.\n- On ZFS, use dataset property atime=off (not a mount option). On NFS/FUSE or cloud filesystems, confirm support and semantics before enabling.\n- Consider kernel default relatime: if already in use, the incremental benefit of noatime may be modest; benchmark critical workloads before/after.\n- Ensure operational processes do not depend on atime (e.g., legacy backup/cleanup/auditing). If they do, keep relatime and adapt tooling first.",
+        "risks": [
+          "Breaks workflows or compliance checks relying on file access times (atime) for auditing, backups, or cleanup.",
+          "On filesystems where atime control differs (e.g., ZFS), the option may be ignored unless set via the correct mechanism.",
+          "NFS/FUSE/cloud volumes may have different or unsupported atime semantics; mismatched client/server options can cause inconsistency.",
+          "Minimal or no performance gain on systems already using relatime, adding configuration complexity without benefit.",
+          "Reduced forensics visibility by eliminating access-time metadata."
+        ],
+        "confidence": "medium"
+      }
+    }
+  }
+}

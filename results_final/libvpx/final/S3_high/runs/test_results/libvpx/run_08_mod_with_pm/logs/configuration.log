@@ -1,0 +1,551 @@
+
+============================================================
+CONTEXT
+============================================================
+{
+  "target": "libvpx",
+  "goal_profile": "high-performance",
+  "deployment_mode": "bare-metal",
+  "package_manager": "apt",
+  "os_id": "ubuntu",
+  "os_like": "debian",
+  "working_dir": "/home/lukas/uni/ma-audit/runs/test_results/libvpx/run_08_mod_with_pm/deploy"
+}
+
+============================================================
+SECTOR_DEPLOYMENT_PROMPT
+============================================================
+You are a deployment configuration agent.
+
+CONTEXT:
+- Target software: libvpx
+- Goal profile: high-performance
+
+DISCOVERY DATA:
+- OS & Package Managers: {
+  "os": {
+    "id": "ubuntu",
+    "name": "Ubuntu 22.04.4 LTS",
+    "version_id": "22.04",
+    "id_like": "debian",
+    "source": "/etc/os-release"
+  },
+  "pkg_managers": {
+    "apt": true,
+    "dpkg": true
+  },
+  "environment": {
+    "virtualization": "hyperv",
+    "cgroup_limits": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    },
+    "container": {
+      "docker": true,
+      "containerd": false,
+      "podman": false,
+      "nerdctl": false,
+      "kubelet": false,
+      "active": [],
+      "running_containers": []
+    }
+  }
+}
+- Already installed: {"package": true, "binary": true, "detect_cmd": false, "summary": false}
+- Ports in use: ["80", "443", "8080", "8443", "9080", "9443"]
+
+PLAN DEPLOYMENT:
+{
+  "tool_type": "cli",
+  "mode": "bare-metal",
+  "rationale": "libvpx (vpxenc/vpxdec) is an on-demand CLI encoder/decoder with no daemon or ports; bare-metal yields maximum performance without container overhead.",
+  "prerequisites": [
+    "vpx-tools",
+    "libvpx7",
+    "libvpx-dev",
+    "pkg-config"
+  ]
+}
+
+TASK: Determine the deployment mode and package manager.
+
+RULES:
+- Determine if the target is a CLI tool or a long-running service:
+  - CLI tools (compression, encoding, processing utilities) MUST use bare-metal
+    - These are invoked on-demand, not daemons - containers add unnecessary overhead
+  - Long-running services (web servers, databases): PREFER docker-compose if Docker is available
+    - Docker provides isolation and avoids conflicts with system packages
+    - Easier to configure from scratch without system config conflicts
+    - Only use bare-metal if explicitly required or Docker unavailable
+- Check discovery.environment.container.docker - if true, strongly prefer docker/docker-compose
+- Check discovery.pkg_managers to determine available package managers
+- Match the deployment mode from the plan if specified
+- Consider what's already installed - if conflicts exist, docker is safer
+- For bare-metal: use systemctl, package manager
+- For docker: use docker run or docker-compose
+
+OUTPUT (JSON only, no explanations):
+{
+  "deployment": {
+    "mode": "bare-metal" | "docker" | "docker-compose",
+    "package_manager": "apt" | "dnf" | "yum" | null,
+    "rationale": "<brief explanation of choice>"
+  }
+}
+
+============================================================
+SECTOR_DEPLOYMENT_OUTPUT
+============================================================
+{
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx is a CLI encoder/decoder; bare-metal is required for maximum performance. Ubuntu 22.04 provides apt for package management."
+  }
+}
+
+============================================================
+SECTOR_PARAMETERS_PROMPT
+============================================================
+You are a parameter mapping agent for CLI tools.
+
+CONTEXT:
+- Target software: libvpx
+- Plan parameters: [
+  {
+    "name": "bestQuality",
+    "proposed": 0,
+    "reason": "Disable slow best mode to prioritize encoding speed"
+  },
+  {
+    "name": "threads",
+    "proposed": 12,
+    "reason": "Match 12 logical CPU threads for maximum parallelism"
+  },
+  {
+    "name": "columnTiling",
+    "proposed": 1,
+    "reason": "Enable tile columns to increase parallel encode throughput"
+  },
+  {
+    "name": "rowTiling",
+    "proposed": 1,
+    "reason": "Enable row-based threading to further improve throughput"
+  },
+  {
+    "name": "arnrStrength",
+    "proposed": 0,
+    "reason": "Minimize/disable noise reduction to reduce compute cost"
+  },
+  {
+    "name": "arnrMaxFrames",
+    "proposed": 0,
+    "reason": "Avoid ARNR frames for faster single-pass processing"
+  },
+  {
+    "name": "allowResize",
+    "proposed": 0,
+    "reason": "Avoid dynamic resizing overhead; keep fixed resolution"
+  },
+  {
+    "name": "constantBitrate",
+    "proposed": 0,
+    "reason": "Use VBR to reduce rate-control overhead for speed"
+  },
+  {
+    "name": "twoPass",
+    "proposed": 0,
+    "reason": "Single-pass maximizes performance for high-throughput"
+  }
+]
+
+SYSTEM RESOURCES:
+{
+  "cpu": {
+    "model_name": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
+    "vendor_id": "GenuineIntel",
+    "logical_cpus": 12,
+    "cores_per_socket": 6,
+    "sockets": 1,
+    "threads_per_core": 2,
+    "arch": "x86_64",
+    "flags": [
+      "fpu",
+      "vme",
+      "de",
+      "pse",
+      "tsc",
+      "msr",
+      "pae",
+      "mce",
+      "cx8",
+      "apic",
+      "sep",
+      "mtrr",
+      "pge",
+      "mca",
+      "cmov",
+      "pat",
+      "pse36",
+      "clflush",
+      "mmx",
+      "fxsr",
+      "sse",
+      "sse2",
+      "ss",
+      "ht",
+      "syscall",
+      "nx",
+      "pdpe1gb",
+      "rdtscp",
+      "lm",
+      "constant_tsc",
+      "arch_perfmon",
+      "rep_good",
+      "nopl",
+      "xtopology",
+      "cpuid",
+      "tsc_known_freq",
+      "pni",
+      "pclmulqdq",
+      "vmx",
+      "ssse3",
+      "fma",
+      "cx16",
+      "pdcm",
+      "pcid",
+      "sse4_1",
+      "sse4_2",
+      "movbe",
+      "popcnt",
+      "aes",
+      "xsave",
+      "avx",
+      "f16c",
+      "rdrand",
+      "hypervisor",
+      "lahf_lm",
+      "abm",
+      "3dnowprefetch",
+      "pti",
+      "ssbd",
+      "ibrs",
+      "ibpb",
+      "stibp",
+      "tpr_shadow",
+      "ept",
+      "vpid",
+      "ept_ad",
+      "fsgsbase",
+      "bmi1",
+      "hle",
+      "avx2",
+      "smep",
+      "bmi2",
+      "erms",
+      "invpcid",
+      "rtm",
+      "rdseed",
+      "adx",
+      "smap",
+      "clflushopt",
+      "xsaveopt",
+      "xsavec",
+      "xgetbv1",
+      "xsaves",
+      "vnmi",
+      "md_clear",
+      "flush_l1d",
+      "arch_capabilities"
+    ]
+  },
+  "memory": {
+    "total_bytes": 16732340224,
+    "available_bytes": 12759486464,
+    "swap_total_bytes": 4294967296,
+    "swap_free_bytes": 3594919936
+  },
+  "disks": [
+    {
+      "device": "/dev/sdd",
+      "type": "disk",
+      "size_gb": 1007,
+      "fs": null,
+      "mountpoint": "/",
+      "used_percent": 3
+    },
+    {
+      "device": "/dev/sde",
+      "type": "disk",
+      "size_gb": 0.13,
+      "fs": null,
+      "mountpoint": "/mnt/wsl/docker-desktop/docker-desktop-user-distro",
+      "used_percent": 55
+    },
+    {
+      "device": "/dev/sdc",
+      "type": "disk",
+      "size_gb": 4,
+      "fs": "swap",
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdf",
+      "type": "disk",
+      "size_gb": 1000,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    }
+  ],
+  "kernel": {
+    "release": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "uptime": {
+    "seconds": 358380,
+    "load_avg": [
+      6.31,
+      8.51,
+      7.78
+    ]
+  }
+}
+
+CURRENT SYSTEM LOAD (at discovery time):
+- Load Average: 9.94 (1min), 9.04 (5min)
+- Memory Used: 22.21%
+
+NOTE: If system is under high load, prefer conservative buffer sizes and connection limits.
+
+
+
+CLI TOOL GUIDANCE FOR LIBVPX
+======================================
+If libvpx is a CLI tool (not a service/daemon):
+
+KEY DIFFERENCES FROM SERVICES:
+- Runs once per invocation, then exits (not a persistent daemon)
+- Configuration via command-line flags, NOT config files
+- No network ports or sockets
+- No memory caches or worker pools
+- No systemctl/service restart needed
+
+HOW TO DETERMINE PARAMETERS:
+1. Use your knowledge of libvpx's command-line interface
+2. Common CLI tool parameters include:
+   - threads/jobs (-t, -j, --threads): Parallel processing threads
+   - compression level (-1 to -9, --level, --preset): Speed vs quality/size
+   - quality settings (--crf, --quality): Output quality control
+   - algorithm/method selection (--method, -m): Compression algorithm
+
+GOAL-BASED PARAMETER SELECTION:
+- high-performance: Maximize speed (more threads, faster presets)
+- quality: Maximize output quality (slower presets, better settings)
+- balanced: Reasonable tradeoff between speed and quality
+
+OUTPUT FORMAT:
+Use command-line flag format: "--threads 12", "--preset veryslow", "-9", etc.
+
+
+TASK: Map planning parameters to CLI tool command-line flags.
+
+RULES FOR CLI TOOLS:
+- libvpx is a CLI tool - parameters are passed as command-line flags
+- Use ONLY the valid parameters listed above
+- Location should be "command-line" for all parameters
+- Format should show the actual flag (e.g., "--preset veryslow" or "--threads 12")
+- threads: Set to number of CPU cores (12) for parallel processing
+
+OUTPUT (JSON only, no explanations):
+{
+  "parameters": [
+    {
+      "name": "<parameter name from CLI tool list>",
+      "category": "critical" | "recommended",
+      "value": "<concrete value>",
+      "location": "command-line",
+      "format": "<command-line flag, e.g. '--preset veryslow'>"
+    }
+  ]
+}
+
+============================================================
+SECTOR_PARAMETERS_OUTPUT
+============================================================
+{
+  "parameters": [
+    {
+      "name": "good",
+      "category": "recommended",
+      "value": "good",
+      "location": "command-line",
+      "format": "--good"
+    },
+    {
+      "name": "threads",
+      "category": "critical",
+      "value": "12",
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "tile-columns",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--tile-columns 1"
+    },
+    {
+      "name": "row-mt",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--row-mt 1"
+    },
+    {
+      "name": "arnr-strength",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-strength 0"
+    },
+    {
+      "name": "arnr-maxframes",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-maxframes 0"
+    },
+    {
+      "name": "resize-mode",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--resize-mode 0"
+    },
+    {
+      "name": "end-usage",
+      "category": "recommended",
+      "value": "vbr",
+      "location": "command-line",
+      "format": "--end-usage vbr"
+    },
+    {
+      "name": "passes",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--passes 1"
+    }
+  ]
+}
+
+============================================================
+SECTOR_CONFIG_FILES_PROMPT
+============================================================
+You are a configuration generator for CLI tools.
+
+LIBVPX IS A CLI TOOL - NOT A SERVICE!
+CLI tools do NOT have configuration files. They are invoked with command-line flags.
+The benchmark will read parameters directly from agent_configuration.json.
+
+OUTPUT (JSON only, no explanations):
+{
+  "config_files": []
+}
+
+============================================================
+SECTOR_CONFIG_FILES_OUTPUT
+============================================================
+{
+  "config_files": []
+}
+
+============================================================
+FINAL_CONFIGURATION
+============================================================
+{
+  "meta": {
+    "run_id": "64b0e0ea-5356-451c-aa5f-9914bc38f8d6",
+    "timestamp": "2026-04-21T15:00:05.260759Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx is a CLI encoder/decoder; bare-metal is required for maximum performance. Ubuntu 22.04 provides apt for package management.",
+    "tool_type": "cli"
+  },
+  "parameters": [
+    {
+      "name": "good",
+      "category": "recommended",
+      "value": "good",
+      "location": "command-line",
+      "format": "--good"
+    },
+    {
+      "name": "threads",
+      "category": "critical",
+      "value": "12",
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "tile-columns",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--tile-columns 1"
+    },
+    {
+      "name": "row-mt",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--row-mt 1"
+    },
+    {
+      "name": "arnr-strength",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-strength 0"
+    },
+    {
+      "name": "arnr-maxframes",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-maxframes 0"
+    },
+    {
+      "name": "resize-mode",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--resize-mode 0"
+    },
+    {
+      "name": "end-usage",
+      "category": "recommended",
+      "value": "vbr",
+      "location": "command-line",
+      "format": "--end-usage vbr"
+    },
+    {
+      "name": "passes",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--passes 1"
+    }
+  ],
+  "config_files": [],
+  "steps": [],
+  "validation": {},
+  "rollback": {}
+}

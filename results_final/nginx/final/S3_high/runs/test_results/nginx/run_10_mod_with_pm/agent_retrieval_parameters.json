@@ -1,0 +1,131 @@
+{
+  "meta": {
+    "run_id": "2f882c4e-9531-4459-9904-06cdf6aee9eb",
+    "timestamp": "2026-04-24T04:31:41.545447Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "keepalive": {
+      "name": "keepalive",
+      "category": "critical",
+      "plan_entry": {
+        "name": "keepalive",
+        "proposed": 1,
+        "reason": "Enable connection reuse; aligns with 30s keepalive target; reduces handshakes and syscalls under load."
+      },
+      "queries": [
+        "site:nginx.org/en/docs/ keepalive_timeout keepalive_requests http core module",
+        "site:nginx.org/en/docs/ upstream keepalive directive proxy_http_version 1.1"
+      ],
+      "summary": {
+        "name": "keepalive",
+        "category": "critical",
+        "summary": "Upstream connection caching: caches a configurable number of idle connections per worker to each upstream, allowing request reuse over the same TCP/TLS connection. This reduces handshakes, syscalls, and tail latency, increasing throughput and improving CPU/energy efficiency under load.",
+        "guidance": "- Use in upstream {}: set keepalive to match expected per-worker upstream concurrency without exceeding backend limits. For high-performance, start with 32–128 per upstream per worker; 1 only minimally enables reuse.\n- Ensure proxy_http_version 1.1 (or 2 where supported) and do not set Connection: close so upstream reuse works as intended.\n- Pair with upstream keepalive_timeout ≈ 30s (your target) and a moderate keepalive_requests to periodically rotate connections and free per-connection memory.\n- Capacity plan: total potential upstream connections ≈ workers × keepalive × upstream_servers. Keep this under backend max connections/file-descriptor budgets; use max_conns on servers if needed.\n- Monitor upstream handshake rates, backend connection counts, and FD usage; increase keepalive if you see excess handshakes, decrease if you see idle-connection bloat.\n- For TLS-heavy workloads or chatty APIs, prefer the higher end of the range; for many small upstreams or tight backend limits, use a smaller value.\n- Align timeouts below NAT/firewall idle timeouts to avoid resets; periodically rotate with keepalive_requests/time to balance load and mitigate stale connections.",
+        "risks": [
+          "Too large: excess idle sockets consume memory and file descriptors; can exceed backend connection limits and degrade stability.",
+          "Too small (e.g., 1): limited reuse; high handshake/syscall overhead reduces throughput and increases CPU/power use.",
+          "Long-lived connections can cause uneven load distribution and slow adaptation to backend pool changes.",
+          "NAT/firewall idle timeouts may reset cached connections if keepalive_timeout is too high.",
+          "Backends with low per-connection request limits or no keep-alive support may error under aggressive reuse."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "tls": {
+      "name": "tls",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "tls",
+        "proposed": 1,
+        "reason": "Serve TLS on port 8443 per sizing; CPU has AES-NI; minimal overhead for secure high throughput."
+      },
+      "queries": [
+        "site:docs.nginx.com Admin Guide TLS configuration ssl_protocols ssl_ciphers TLS 1.3",
+        "nginx ECDSA RSA dual certificate configuration ssl_certificate site:docs.nginx.com",
+        "site:nginx.org/en/docs/ http_ssl_module OCSP stapling ssl_stapling",
+        "site:nginx.org/en/docs/ http2 module enable listen 443 http2",
+        "site:nginx.org/en/docs/ http_v3_module QUIC HTTP/3 listen quic",
+        "site:docs.docker.com docker compose secrets tls certificates",
+        "site:nginx.org/en/docs/ ssl_session_cache ssl_session_tickets performance",
+        "site:nginx.org/en/docs/ ssl_ecdh_curve ssl_curves ECDSA"
+      ],
+      "summary": {
+        "name": "tls",
+        "category": "recommended",
+        "summary": "Enable TLS for NGINX listeners (e.g., on port 8443) to serve HTTPS with modern protocols and ciphers. Use the listen ssl capability and configure protocols, certificates/keys, and session resumption for high throughput with minimal CPU overhead (especially on CPUs with AES‑NI).",
+        "guidance": "1) Ensure HTTPS support is available (http_ssl_module; build with --with-http_ssl_module if needed). 2) Expose the TLS endpoint: use a TLS-enabled listen on 8443 and enable HTTP/2 via the http2 directive (the listen http2 parameter is deprecated). 3) Provide certificate and key (ssl_certificate, ssl_certificate_key). Prefer ECDSA certs for performance; optionally serve both ECDSA and RSA for compatibility. 4) Protocols: restrict to TLSv1.2 and TLSv1.3 for security and speed. Due to handshake/SNI ordering, set ssl_protocols in the default server for the port so it applies before name-based selection. 5) Ciphers: prefer AEAD suites (AES-GCM/CHACHA20-POLY1305). Keep TLSv1.3 defaults; tune TLSv1.2 ciphers to modern suites only. 6) Session resumption: enable and size ssl_session_cache (shared) and set ssl_session_timeout to reduce handshakes and CPU/energy use. If using session tickets, rotate keys securely (ssl_session_ticket_key) or disable if rotation is not managed. 7) Performance: enable HTTP/2 for multiplexing; consider QUIC/HTTP/3 (listen quic plus http3 directive in supported builds) for lower latency on lossy networks. 8) Robustness: staple OCSP (ssl_stapling, ssl_stapling_verify) to cut handshake latency and improve reliability. 9) Monitor and test: validate full certificate chain and ALPN negotiation; benchmark with representative ciphers and record CPU, latency, and throughput under load.",
+        "risks": [
+          "Handshake failures or weak security if ssl_protocols is set per named server instead of the default server (SNI stage applies protocols early).",
+          "Higher CPU usage and latency if session resumption is not enabled or sized properly.",
+          "Client incompatibility when only modern protocols/ciphers are allowed without considering legacy requirements.",
+          "Security exposure from leaving legacy protocols/ciphers enabled or from unrotated TLS session ticket keys.",
+          "Operational outages due to invalid certificate chains or mismatched certificate/key files.",
+          "Performance regressions if the deprecated listen http2 parameter is used inconsistently across servers.",
+          "Dependency/CVE risk from outdated OpenSSL libraries or missing http_ssl_module."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "ecdsaCertificate": {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "ecdsaCertificate",
+        "proposed": 1,
+        "reason": "ECDSA handshakes are faster than RSA on modern clients, reducing CPU and latency."
+      },
+      "queries": [
+        "nginx ECDSA RSA dual certificate configuration ssl_certificate site:docs.nginx.com",
+        "site:nginx.org/en/docs/ http_ssl_module OCSP stapling ssl_stapling",
+        "site:nginx.org/en/docs/ ssl_ecdh_curve ssl_curves ECDSA"
+      ],
+      "summary": {
+        "name": "ecdsaCertificate",
+        "category": "recommended",
+        "summary": "Enable an ECDSA certificate (alongside RSA) so NGINX can negotiate ECDSA handshakes with modern clients, reducing CPU cost and TLS handshake latency and improving throughput and energy efficiency under high connection rates.",
+        "guidance": "Obtain an ECC certificate (prefer P-256) and matching chain from your CA. In the server block, add ssl_certificate and ssl_certificate_key for the ECDSA cert/key, and keep your RSA pair as fallback for legacy clients by specifying both pairs: one ECDSA and one RSA. Ensure cipher and curve settings allow ECDSA: for broad performance and compatibility use ssl_ecdh_curve X25519:P-256 (or ssl_curves on older OpenSSL builds), keep TLSv1.2/1.3 enabled, and include modern AEAD ciphers; for TLS1.2, prefer ECDHE-ECDSA suites plus ChaCha20-Poly1305 and AES-GCM. Verify the ECDSA chain matches the ECDSA leaf (many CAs provide separate ECC chains). Test with modern clients to confirm ECDSA is selected and with older clients to confirm RSA fallback. Enable OCSP stapling to cut latency. Monitor handshake rate and CPU after deployment; ECDSA should reduce per-handshake CPU and improve tail latency.",
+        "risks": [
+          "Removing RSA entirely breaks legacy clients that do not support ECDSA (keep RSA as fallback).",
+          "Mismatched or incomplete ECC certificate chain (e.g., RSA intermediate with ECC leaf) causes handshake failures.",
+          "HSMs or TLS accelerators without strong ECC support may deliver worse performance than RSA on that hardware.",
+          "Using uncommon or heavy curves (e.g., P-521) can reduce compatibility and increase CPU cost.",
+          "Misconfigured ssl_ciphers/curve list can inadvertently disable ECDSA or force slow/legacy algorithms.",
+          "Older OpenSSL/LibreSSL builds may lack X25519 or required groups, leading to startup errors or reduced performance.",
+          "Automated certificate renewal must update both ECDSA and RSA chains; drift or desync can cause outages."
+        ],
+        "confidence": "low"
+      }
+    },
+    "processCount": {
+      "name": "processCount",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "processCount",
+        "proposed": 8,
+        "reason": "Use 8 workers to utilize 12 logical CPUs efficiently while leaving headroom; maps to worker_processes."
+      },
+      "queries": [
+        "Ubuntu 22.04 find process using port 80 443 ss lsof"
+      ],
+      "summary": {
+        "name": "processCount",
+        "category": "recommended",
+        "summary": "Maps to nginx worker_processes; sets how many worker processes handle connections. Determines CPU parallelism, affects throughput, latency, and CPU/power usage.",
+        "guidance": "For high-performance on a 12 vCPU host, set worker_processes to 8 (leaves headroom for kernel/aux tasks) or use 'auto' to follow available CPUs/cgroups. Pin if possible (worker_cpu_affinity) to reduce cross-core migrations. Ensure supporting limits scale with the setting: raise worker_connections and OS file descriptor limits (ulimit -n), and consider 'reuseport' on listen sockets to avoid accept lock contention; otherwise keep accept_mutex enabled. In containers/VMs, align with cpuset/cgroup quotas rather than host CPU count. Validate with production-like load; monitor per-worker CPU utilization, run-queue length, context switches, accept queue/backlog, and p95/p99 latency; adjust up/down to balance throughput vs. tail latency and power.",
+        "risks": [
+          "Too many workers can cause CPU oversubscription, lock contention and context-switch overhead, increasing tail latency and power consumption.",
+          "Too few workers underutilize CPUs, limiting throughput and increasing queueing delay under load.",
+          "Product of worker_processes × worker_connections can exceed OS file descriptor limits, causing EMFILE errors and dropped connections.",
+          "Without reuseport, many workers increase accept lock contention (or risk thundering herd if accept_mutex is disabled).",
+          "Misaligned with cpuset/cgroup limits in containers/VMs can cause run-queue contention with other services or idle cores left unused.",
+          "More workers increase per-process memory and cache footprint, potentially reducing cache locality and efficiency on NUMA systems."
+        ],
+        "confidence": "low"
+      }
+    }
+  }
+}

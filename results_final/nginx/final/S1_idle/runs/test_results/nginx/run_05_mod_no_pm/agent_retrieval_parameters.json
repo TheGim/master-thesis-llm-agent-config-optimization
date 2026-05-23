@@ -1,0 +1,314 @@
+{
+  "meta": {
+    "run_id": "64b408bc-331e-41bb-9b2a-0993ad9c01ae",
+    "timestamp": "2026-04-23T08:50:27.744326Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "cpu.workers": {
+      "name": "cpu.workers",
+      "category": "critical",
+      "plan_entry": {
+        "name": "cpu.workers",
+        "proposed": 12,
+        "reason": "12 logical CPUs; one worker per CPU for maximum parallelism"
+      },
+      "queries": [
+        "site:nginx.org/en/docs worker_processes worker_rlimit_nofile worker_cpu_affinity",
+        "site:nginx.org/en/docs worker_cpu_affinity directive"
+      ],
+      "summary": {
+        "name": "cpu.workers",
+        "category": "critical",
+        "summary": "Sets the number of NGINX worker processes (parallel event loops) that handle client connections. This directly determines parallelism and scales maximum concurrent connections and throughput.",
+        "guidance": "Map this parameter to NGINX worker_processes. For high-performance, set it to the number of available CPU cores. Preferred: worker_processes auto (lets NGINX size to detected CPUs); or explicitly set to the count of physical cores if hyperthreading is present. On a 12-CPU system: if 12 are physical, use 12; if 12 are logical on 6 physical cores, start with 6–8 and benchmark. Pin workers to CPUs with worker_cpu_affinity to reduce cache thrash and improve latency and energy efficiency. Ensure supporting limits scale accordingly: worker_connections and worker_rlimit_nofile so that worker_processes × worker_connections does not exceed OS ulimits. In containerized environments, verify that auto respects cgroup CPU limits; if not, set an explicit value matching the container’s CPU quota/cpuset. When using upstream max_conns/keepalive, define an upstream zone to share state across workers; otherwise per‑worker counters can overflow backend limits. Consider listen ... reuseport (or accept_mutex tuning) to reduce accept lock contention with many workers. Apply via reload and monitor CPU utilization, run queue, and tail latency; adjust as needed.",
+        "risks": [
+          "Setting more workers than physical cores increases context switching and cache contention, hurting throughput and latency.",
+          "Too few workers underutilize CPUs, capping throughput.",
+          "Per-worker upstream state can exceed backend max_conns/keepalive limits unless an upstream zone shares counters across workers.",
+          "In containers, auto may overprovision to host CPU count, causing contention and wasted energy; use explicit value if cgroup detection is unreliable.",
+          "Higher worker counts raise file descriptor and memory needs; without matching worker_connections/ulimits, connections may be dropped.",
+          "Without reuseport/accept_mutex tuning, many workers can contend on accept(), increasing latency under load.",
+          "More active workers can increase CPU wakeups and power consumption under light/moderate load."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "cpu.affinity": {
+      "name": "cpu.affinity",
+      "category": "critical",
+      "plan_entry": {
+        "name": "cpu.affinity",
+        "proposed": "0-11",
+        "reason": "Pin workers to CPUs 0–11 to reduce context switching on a 12-CPU host"
+      },
+      "queries": [
+        "site:nginx.org/en/docs worker_processes worker_rlimit_nofile worker_cpu_affinity",
+        "site:nginx.org/en/docs worker_cpu_affinity directive"
+      ],
+      "summary": {
+        "name": "cpu.affinity",
+        "category": "critical",
+        "summary": "Pins NGINX worker processes to specific CPU cores (via worker_cpu_affinity) to reduce context switches, improve cache locality, and deliver more predictable latency/throughput on multi‑CPU hosts.",
+        "guidance": "Use worker_cpu_affinity to bind each worker to a distinct CPU. On a 12‑CPU host targeting high performance, run worker_processes 12 and map workers 1:1 to CPUs 0–11. Validate the syntax your tooling expects: NGINX uses per‑worker bitmasks or a list of masks, not CPU ranges; ensure any 0–11 range is translated into the correct masks so each worker is isolated to one core. Prefer physical cores before SMT siblings when possible; if SMT is enabled, spread workers across different core pairs first. Align IRQ/NIC affinities with the same CPUs that run workers to keep packet processing on‑core. In NUMA systems, keep workers on CPUs local to their memory/PCIe devices (or combine with cpuset/cgroup pinning). Combine with reuseport to reduce accept lock contention. Monitor run queue, ctx_switches, CPU migrations, and tail latency; adjust the set of pinned CPUs if hotspots appear. For energy efficiency under lower load, consider pinning to fewer CPUs (allowing others to enter deep C‑states), but for sustained peak throughput use full 1:1 pinning.",
+        "risks": [
+          "Incorrect affinity syntax or mismatched masks can cause NGINX to ignore the setting or fail to start.",
+          "Over‑ or mis‑provisioning (more active workers than effective cores) can increase run‑queue contention and worsen latency/throughput.",
+          "Placing workers on SMT siblings can cause shared‑resource contention (L1/L2/ports), reducing performance.",
+          "NUMA‑unaware pinning can increase remote memory access, hurting performance and energy efficiency.",
+          "Conflicts with cpuset/cgroup or container CPU quotas can lead to unexpected scheduling or throttling.",
+          "Rigid pinning may reduce scheduler flexibility, potentially underutilizing CPUs during bursty workloads or preventing idle cores from entering deeper power‑saving states."
+        ],
+        "confidence": "low"
+      }
+    },
+    "nginx.worker_connections": {
+      "name": "nginx.worker_connections",
+      "category": "critical",
+      "plan_entry": {
+        "name": "nginx.worker_connections",
+        "proposed": 65535,
+        "reason": "High concurrency target; aligns with raised file descriptor limits"
+      },
+      "queries": [
+        "site:nginx.org/en/docs events worker_connections epoll accept_mutex multi_accept",
+        "site:nginx.org/en/docs listen reuseport backlog",
+        "site:nginx.org/en/docs worker_processes worker_rlimit_nofile worker_cpu_affinity",
+        "site:nginx.org/en/docs sendfile tcp_nopush tcp_nodelay",
+        "site:nginx.org/en/docs aio directio thread_pool",
+        "site:nginx.org/en/docs keepalive_timeout keepalive_requests",
+        "site:nginx.org/en/docs upstream keepalive proxy_http_version",
+        "site:nginx.org/en/docs proxy_buffers proxy_buffer_size proxy_busy_buffers_size",
+        "site:nginx.org/en/docs proxy_cache_path keys_zone max_size inactive use_temp_path",
+        "site:nginx.org/en/docs open_file_cache open_file_cache_valid open_file_cache_min_uses",
+        "site:nginx.org/en/docs access_log buffer flush gzip",
+        "site:nginx.org/en/docs server_tokens security headers",
+        "site:nginx.org/en/docs http v2 http2 configuration",
+        "site:nginx.org/en/docs ssl_protocols ssl_ciphers ssl_prefer_server_ciphers",
+        "site:nginx.org/en/docs ssl_session_cache ssl_session_timeout ssl_session_tickets",
+        "site:nginx.org/en/docs ssl_stapling ssl_stapling_verify resolver",
+        "site:nginx.org/en/docs http ngx_http_stub_status_module",
+        "site:nginx.org/en/docs signals reload graceful worker_shutdown_timeout",
+        "site:nginx.org/en/docs worker_cpu_affinity directive",
+        "site:github.com nginxinc/nginx-prometheus-exporter README metrics endpoint",
+        "site:nginx.org/en/docs proxy_connect_timeout proxy_send_timeout proxy_read_timeout"
+      ],
+      "summary": {
+        "name": "nginx.worker_connections",
+        "category": "critical",
+        "summary": "Sets the maximum number of simultaneous connections that a single NGINX worker process can handle. It directly caps concurrency and throughput, and must be coordinated with file‑descriptor limits and upstream proxying patterns.",
+        "guidance": "- For high-performance targets, set events { worker_connections 65535; } to match the proposed plan.\n- Ensure file descriptor limits exceed expected usage: when proxying, budget ~2 FDs per active request (client + upstream). Set worker_rlimit_nofile to at least 2×worker_connections (plus headroom for logs, cache files), and raise OS nofile (systemd LimitNOFILE or ulimit) and fs.file-max accordingly.\n- Align related kernel/network limits to avoid backlog drops under bursts: increase net.core.somaxconn and set listen backlog accordingly; verify tcp_max_syn_backlog where applicable.\n- Validate effective capacity: max concurrent client connections ≈ worker_processes × worker_connections (note: upstream proxying and long-lived connections reduce usable headroom). Consider worker_processes auto; for multicore systems.\n- Monitor and tune: watch error logs for \"too many open files\" (EMFILE) and backlog overflows; track active connections (stub_status/Status API) and system sockets (ss -s).\n- Balance memory and energy efficiency: higher limits allow burst handling but increase memory footprint under load; keep keepalive_timeouts reasonable and right-size buffers to avoid per-connection bloat.\n- If serving many long-lived HTTP/2, WebSocket, or SSE connections, size worker_connections to accommodate expected concurrency plus safety margin.\n- Reassess after load tests; adjust downward if unused headroom is large or upward if nearing caps.\n",
+        "risks": [
+          "File descriptor exhaustion (EMFILE), causing accept/connect failures and 5xx errors",
+          "Memory bloat from many concurrent connections and buffers, reducing cache effectiveness",
+          "Increased CPU/context switching under excessive concurrency, harming latency and energy efficiency",
+          "Backlog overflows and connection drops if somaxconn/listen backlog are not raised to match",
+          "Upstream saturation when proxying (each request may consume two connections), reducing effective client capacity",
+          "Amplified impact of abusive/long-lived connections (DDoS, slowloris) if limits are set too high without complementary protections",
+          "System-wide fs.file-max too low, leading to failures beyond NGINX despite correct worker_connections"
+        ],
+        "confidence": "low"
+      }
+    },
+    "system.ulimit.nofile": {
+      "name": "system.ulimit.nofile",
+      "category": "critical",
+      "plan_entry": {
+        "name": "system.ulimit.nofile",
+        "proposed": 200000,
+        "reason": "Supports high concurrent connections and open files for 12 workers"
+      },
+      "queries": [
+        "site:nginx.org/en/docs worker_processes worker_rlimit_nofile worker_cpu_affinity",
+        "site:docs.docker.com desktop wsl 2 filesystem performance bind mounts"
+      ],
+      "summary": {
+        "name": "system.ulimit.nofile",
+        "category": "critical",
+        "summary": "Sets the per-process maximum number of open file descriptors (FDs) for nginx master/workers. It directly caps concurrent sockets and file handles, affecting peak connections, throughput, and stability under load.",
+        "guidance": "High-performance target: ensure each nginx worker can open more FDs than its maximum simultaneous connections plus overhead.\n- Sizing: nofile_per_worker >= worker_connections + listeners/logs/cache (safe headroom: +1k–4k). With heavy proxying and caches, use larger headroom. The limit is per process (each worker), not global.\n- Example goal: for 12 workers and high concurrency, 200000 per process is a generous ceiling; validate against worker_connections to avoid extreme overprovisioning.\n- NGINX config: set worker_rlimit_nofile 200000; so workers inherit the raised limit.\n- systemd (recommended): create a drop-in /etc/systemd/system/nginx.service.d/limits.conf with [Service]\\nLimitNOFILE=200000; then run: systemctl daemon-reload; systemctl restart nginx; verify with: systemctl show -p LimitNOFILE nginx and cat /proc/$(pgrep -n nginx)/limits.\n- Containers: set Docker/Podman ulimits (e.g., docker run --ulimit nofile=200000:200000 ...) or compose yaml ulimits; also keep nginx worker_rlimit_nofile aligned.\n- Kernel/global caps: ensure sysctl fs.nr_open >= 200000 and fs.file-max >= 200000*(worker_processes+1) to avoid ENFILE; confirm with: cat /proc/sys/fs/nr_open and cat /proc/sys/fs/file-max.\n- Monitor: watch error_log for \"too many open files\" and upstream connect() failures; validate with load tests; adjust gradually.\n- Efficiency: excessively high limits do not consume resources by themselves, but high keepalive/idle sockets will—tune keepalive_timeout, upstream keepalive, and timeouts to curb idle FDs and energy use.",
+        "risks": [
+          "Too low: EMFILE/ENFILE errors (“too many open files”), dropped/queued connections, 502/504 upstream errors, logging/rotation failures.",
+          "Set higher than kernel caps (fs.nr_open/fs.file-max): limits are clamped or service may fail to raise RLIMIT, leading to confusing partial capacity.",
+          "Large limits with aggressive connection settings can exhaust kernel memory (socket buffers, slab), causing memory pressure or OOM.",
+          "Mismatch across layers (systemd, container, PAM limits): effective limit remains low despite configuration, capping throughput.",
+          "Per-process limit multiplied by many workers can exceed system-wide file-max, impacting other services.",
+          "Containers without explicit --ulimit or cgroup limits ignore host/systemd settings, leading to unexpected EMFILE under load."
+        ],
+        "confidence": "low"
+      }
+    },
+    "network.ports": {
+      "name": "network.ports",
+      "category": "critical",
+      "plan_entry": {
+        "name": "network.ports",
+        "proposed": [
+          9080,
+          9443
+        ],
+        "reason": "Avoid conflicts with existing listeners on 80/443 while supporting HTTP/HTTPS"
+      },
+      "queries": [],
+      "summary": {
+        "name": "network.ports",
+        "category": "critical",
+        "summary": "Defines which ports NGINX binds for HTTP(S) traffic. Using non-standard ports (e.g., 9080 for HTTP and 9443 for HTTPS) avoids conflicts with existing listeners on 80/443 while separating plaintext and TLS endpoints. Impacts reachability, firewall/SELinux rules, load balancers, and accept-path performance.",
+        "guidance": "- Configure server blocks to bind the proposed ports:\n  - HTTP: listen 9080; listen [::]:9080;\n  - HTTPS: listen 9443 ssl http2; listen [::]:9443 ssl http2;\n  - For multi-core performance, add reuseport and consider backlog tuning (e.g., listen 9080 reuseport backlog=16384; and same for 9443).\n- If public/browser clients or ACME issuance are required, keep lightweight frontends on 80/443 to redirect or proxy to 9080/9443 (or use DNS-01/TLS-ALPN-01 challenges). Browsers do not honor SRV for HTTP; URLs must include the non-standard port if no frontend exists.\n- Open and persist firewall/security group rules for 9080/tcp and 9443/tcp; on SELinux systems, label them as http_port_t (semanage port -a -t http_port_t -p tcp 9080 9443). If enabling HTTP/3/QUIC, also allow 9443/udp and configure NGINX accordingly.\n- Update load balancers, reverse proxies, service meshes, health checks, and monitoring to target the new ports; in containers, expose and publish these ports explicitly.\n- Validate no conflicts and reachability (nginx -T; ss -ltnp; curl -v http://host:9080 and https://host:9443). Ensure certificates and SNI match hostnames on 9443.\n- For efficiency and robustness under load: enable keepalive, reuseport, and ensure worker_processes auto with adequate worker_connections; avoid changing to ports within the ephemeral range.",
+        "risks": [
+          "Client breakage if consumers, load balancers, or health checks still target 80/443; browsers require explicit port in URLs when not using frontends.",
+          "ACME/Let's Encrypt HTTP-01 and TLS-ALPN-01 challenges can fail if 80/443 are not reachable or correctly proxied.",
+          "Firewall, security groups, or SELinux may block/deny binding or traffic on the new ports, causing outages.",
+          "Compliance, corporate proxies, or captive networks may only allow 80/443, reducing external accessibility on 9080/9443.",
+          "Monitoring, logging, and alerting may miss the new endpoints if not updated, degrading observability.",
+          "HTTP/3/QUIC expectations on 443/udp may not be met; some clients will not attempt alternate UDP ports.",
+          "Inconsistent configuration across IPv4/IPv6 (forgetting [::] listeners) can cause partial reachability issues.",
+          "Misconfiguration of TLS (no http2 on 9443, wrong certs) can reduce performance or break HTTPS."
+        ],
+        "confidence": "low"
+      }
+    },
+    "network.backlog": {
+      "name": "network.backlog",
+      "category": "critical",
+      "plan_entry": {
+        "name": "network.backlog",
+        "proposed": 65535,
+        "reason": "Large accept queue to handle bursts of incoming connections"
+      },
+      "queries": [
+        "site:nginx.org/en/docs listen reuseport backlog",
+        "site:docs.kernel.org tcp_max_syn_backlog somaxconn netdev_max_backlog ip_local_port_range"
+      ],
+      "summary": {
+        "name": "network.backlog",
+        "category": "critical",
+        "summary": "Sets the listen() backlog for NGINX sockets (listen backlog=number), limiting the maximum queue of pending connections awaiting accept(). Critical for high-traffic sites to absorb bursts. Effective value is clamped by the OS (min(backlog, net.core.somaxconn on Linux)). Default is 511 on most platforms and -1 (use OS default) on FreeBSD/DragonFly/macOS.",
+        "guidance": "For high-performance bursts, raise both OS and NGINX limits and keep them aligned. 1) Set OS cap: sysctl net.core.somaxconn=65535 (persist in sysctl.conf). Consider also tuning net.ipv4.tcp_max_syn_backlog for half-open SYNs; backlog only covers post-handshake accept queue. 2) Set NGINX per-socket: in every high-traffic listen, add backlog=65535 (HTTP/HTTPS, IPv4/IPv6, and for each port). 3) If using reuseport, remember backlog applies per listening socket (effectively per worker); ensure adequate file descriptors and memory. 4) Validate: check listen queues and caps with ss or netstat (look for qlen/incqlen/maxqlen), and OS stats (e.g., /proc/net/netstat: TcpExt ListenOverflows, ListenDrops). Load-test to ensure no overflows under peak/burst. 5) Monitor and iterate: if queues regularly approach the cap, scale workers, enable reuseport or tune accept mutex, and evaluate upstream capacity. 6) Platform notes: on BSD/macOS, explicitly set backlog to avoid relying on OS defaults; do not confuse backlog with fastopen=N (separate queue).",
+        "risks": [
+          "Ineffective tuning if backlog exceeds OS cap (net.core.somaxconn), leading to a false sense of capacity",
+          "Excessive backlog can increase queuing latency, hide overload, and consume more kernel memory per pending connection",
+          "Mismatch across multiple sockets (ports/IPv6) or with reuseport can create uneven load and localized drops",
+          "Confusion with TCP Fast Open (fastopen queue) or SYN backlog; mis-tuning may not address SYN floods or handshake bottlenecks",
+          "Sysctl changes may not persist in containers/VMs or require privileges; inconsistent semantics on BSD/macOS where default is -1"
+        ],
+        "confidence": "high"
+      }
+    },
+    "system.net.core.somaxconn": {
+      "name": "system.net.core.somaxconn",
+      "category": "critical",
+      "plan_entry": {
+        "name": "system.net.core.somaxconn",
+        "proposed": 65535,
+        "reason": "Kernel backlog cap must match listen backlog for effectiveness"
+      },
+      "queries": [
+        "site:docs.docker.com desktop wsl 2 filesystem performance bind mounts",
+        "site:docs.kernel.org tcp_max_syn_backlog somaxconn netdev_max_backlog ip_local_port_range"
+      ],
+      "summary": {
+        "name": "system.net.core.somaxconn",
+        "category": "critical",
+        "summary": "Caps the listen() backlog size for all sockets. In Linux, NGINX’s listen backlog=… is truncated to this value, so it directly limits how many completed (ready-to-accept) connections can queue during spikes.",
+        "guidance": "High-performance NGINX: set somaxconn to at least the largest backlog you configure on any listen directive (e.g., backlog=65535). Example steps: 1) Inspect current value: sysctl -n net.core.somaxconn. 2) Temporary set: sysctl -w net.core.somaxconn=65535. 3) Persist: create /etc/sysctl.d/99-nginx-tuning.conf with net.core.somaxconn=65535, then run sysctl --system. 4) In containers: pass --sysctl net.core.somaxconn=65535 (may require privileged or specific runtimes; otherwise set on the host or use host network). 5) Align NGINX: ensure listen ... backlog=65535 on busy ports; Linux will use min(backlog, somaxconn). 6) Validate at runtime: ss -ltn shows per-socket queued/max backlog; monitor /proc/net/netstat for TcpExt:ListenOverflows and ListenDrops (should be 0). 7) Related tuning: if you handle large SYN floods or bursts, also raise net.ipv4.tcp_max_syn_backlog and ensure CPU/NGINX workers can accept fast enough (worker_processes, reuseport, and accept tuning). Choose the lowest value that eliminates overflows under peak load to avoid unnecessary queuing and memory use.",
+        "risks": [
+          "Too low: listen queue overflows (TcpExt ListenOverflows/ListenDrops), connection drops, client retries, extra CPU and latency.",
+          "Too high: increased kernel memory for queued connections and longer queueing delays can mask overload, hurting tail latency and energy efficiency.",
+          "Mismatched with NGINX backlog=… renders NGINX setting ineffective (backlog truncated to somaxconn).",
+          "Containerized deployments may ignore or block the sysctl without proper privileges or networking mode; tuning may need to occur on the host.",
+          "Very large backlogs with features like TCP Fast Open can amplify resource usage during bursts if the application cannot accept quickly."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "network.keepalive": {
+      "name": "network.keepalive",
+      "category": "critical",
+      "plan_entry": {
+        "name": "network.keepalive",
+        "proposed": 15,
+        "reason": "Balanced keepalive timeout to reduce churn and preserve resources"
+      },
+      "queries": [
+        "site:nginx.org/en/docs keepalive_timeout keepalive_requests",
+        "site:nginx.org/en/docs upstream keepalive proxy_http_version",
+        "site:nginx.org/en/docs proxy_connect_timeout proxy_send_timeout proxy_read_timeout"
+      ],
+      "summary": {
+        "name": "network.keepalive",
+        "category": "critical",
+        "summary": "Controls how long idle HTTP keep‑alive client connections are kept open (nginx keepalive_timeout). It directly affects connection reuse, CPU cost of handshakes (TCP/TLS), memory/file‑descriptor pressure, and overall throughput.",
+        "guidance": "For high-performance Internet-facing sites, set keepalive_timeout 15s at the http/server level to balance reuse and resource churn. Ensure your upstream/load balancer idle timeout is higher than or equal to this value to avoid premature resets. Monitor connection reuse ratio, handshakes per second, worker_connections utilization, and memory per worker. Pair with keepalive_requests (default 1000) and keepalive_time (default 1h) to bound per-connection memory growth and lifetime under very long sessions; reduce keepalive_requests (e.g., 200–500) if memory is tight or responses are large. If traffic is mostly short-lived HTTPS, 10–20s is a good range; for trusted LAN/internal services, 30–60s may improve reuse. Does not apply to long-lived upgrades (e.g., WebSocket) which are governed by other timeouts. Revalidate after changes to TLS, HTTP/2, or proxy timeouts to keep policies aligned and avoid idle mismatch.",
+        "risks": [
+          "Too low: excessive TCP/TLS handshakes increase CPU usage, latency, and energy consumption under load.",
+          "Too low: connection churn can reduce cache warmness (TLS session tickets/OCSP) and degrade throughput.",
+          "Too high: idle connections consume file descriptors and memory, risking worker_connections exhaustion and 502/connection refused errors.",
+          "Timeout mismatch with upstream/LB can cause unexpected connection resets or client-visible errors.",
+          "Very high keepalive_requests or long keepalive_time can accumulate per-connection memory and state, harming robustness under traffic spikes.",
+          "Improper tuning may skew fairness under HTTP/2 multiplexing, leaving idle h2 connections open while starving new clients."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "memory.cache_mb": {
+      "name": "memory.cache_mb",
+      "category": "critical",
+      "plan_entry": {
+        "name": "memory.cache_mb",
+        "proposed": 3072,
+        "reason": "3 GB cache budget aligns with 16 GB RAM for hot content"
+      },
+      "queries": [
+        "site:nginx.org/en/docs proxy_cache_path keys_zone max_size inactive use_temp_path",
+        "site:nginx.org/en/docs open_file_cache open_file_cache_valid open_file_cache_min_uses",
+        "site:nginx.org/en/docs ssl_session_cache ssl_session_timeout ssl_session_tickets"
+      ],
+      "summary": {
+        "name": "memory.cache_mb",
+        "category": "critical",
+        "summary": "Sets the total RAM budget for NGINX shared-memory cache zones (keys_zone) that hold cache metadata (indexes of cached objects). This improves hit ratio and reduces upstream load, but does not limit on-disk cache size.",
+        "guidance": "- Map this budget to the sum of all cache keys_zone sizes (proxy_cache_path/fastcgi_cache_path/uwsgi_cache_path/scgi_cache_path). Ensure the total across zones ≤ memory.cache_mb.\n- For a 16 GB host targeting high performance, 3072 MB is aggressive and only justified for very large caches. Prefer starting with 512 MB–1 GB per active cache zone, then scale based on measured hit ratio, eviction logs, and resident memory.\n- Configure disk limits separately with proxy_cache_path ... keys_zone=<name>:<Xm> max_size=<size> inactive=<time>. keys_zone controls RAM for metadata; max_size caps cached data on disk.\n- Keep headroom for workers and the OS page cache; target <70% total RAM utilization at peak to prevent swap/THP contention and latency spikes.\n- If multiple zones exist, split the budget proportionally to traffic/hotset size and leave 5–10% unused headroom for safe reloads.\n- Monitor: $upstream_cache_status in access logs, error_log messages about shared cache being full, and system memory (RSS, cache, swap). Adjust gradually.\n- Changing zone sizes requires reload; shrinking below current usage can fail to start/reload. Plan changes during low-traffic windows.",
+        "risks": [
+          "Oversizing can cause RAM pressure, swapping, or OOM kills, leading to latency spikes and outages.",
+          "Undersizing makes shared zones fill quickly, causing frequent evictions, lower hit ratio, and higher backend load.",
+          "Misinterpreting keys_zone as data limit: without proxy_cache_path max_size, on-disk cache can grow beyond expectations.",
+          "Large shared memory allocations may fail at start/reload in constrained/containerized environments.",
+          "Excessive memory footprint can reduce CPU cache locality and waste power with minimal hit-ratio gains."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "storage.logs_path": {
+      "name": "storage.logs_path",
+      "category": "critical",
+      "plan_entry": {
+        "name": "storage.logs_path",
+        "proposed": "/var/log/nginx",
+        "reason": "Dedicated log path for rotation and IO isolation"
+      },
+      "queries": [
+        "site:nginx.org/en/docs proxy_cache_path keys_zone max_size inactive use_temp_path",
+        "site:docs.docker.com desktop wsl 2 filesystem performance bind mounts"
+      ],
+      "summary": {
+        "name": "storage.logs_path",
+        "category": "critical",
+        "summary": "Defines the filesystem directory where NGINX writes access and error logs. Using a dedicated path (e.g., /var/log/nginx) isolates I/O, simplifies rotation, and avoids contention with content, cache, and temp files.",
+        "guidance": "- Use a dedicated directory such as /var/log/nginx; place it on a separate, fast filesystem if request volume is high. Prefer mount options noatime,nodiratime to reduce metadata writes.\n- Point NGINX to this path explicitly: error_log /var/log/nginx/error.log warn; access_log /var/log/nginx/access.log main buffer=128k flush=1s. Use buffering to batch writes; increase buffer and flush interval carefully to balance latency vs loss risk on crash.\n- Reduce log volume for high-performance workloads: disable access logs for hot/static endpoints (access_log off in specific locations) or use a map to conditionally log only important requests; consider shipping to remote syslog to offload local disk I/O.\n- Implement aggressive, size- or time-based rotation with compression: rotate daily or by size, compress and delaycompress, limit retention, and ensure post-rotate runs \"nginx -s reopen\" (avoid copytruncate) so descriptors are switched atomically and space is reclaimed.\n- Set correct permissions and labels: directory 0750, owned by root with group set to the NGINX/logging group (e.g., root:nginx or root:adm). On SELinux, label with httpd_log_t (semanage fcontext -a -t httpd_log_t '/var/log/nginx(/.*)?'; restorecon -R /var/log/nginx). Adjust AppArmor profiles if applicable.\n- In containers, mount a writable volume at /var/log/nginx to persist logs and avoid overlayfs overhead.\n- Monitor disk usage and I/O latency; alert on low free space and rotation failures. Keep logs separate from cache/temp paths to minimize I/O contention.",
+        "risks": [
+          "Disk fills due to insufficient rotation or retention limits, causing performance degradation or service impact.",
+          "I/O contention if logs share the same filesystem/device with cache, temp, or content, reducing request throughput.",
+          "Misconfigured permissions or SELinux/AppArmor labels can prevent NGINX from writing logs or starting cleanly.",
+          "Using copytruncate in log rotation can lose entries and keep deleted inodes open, preventing space reclamation; failing to signal nginx to reopen logs leads to the same.",
+          "Buffered logging can lose recent entries on crash before flush; overly small buffers increase sync writes and latency.",
+          "On-the-fly log compression increases CPU usage; remote syslog can add network overhead or loss if not made reliable."
+        ],
+        "confidence": "low"
+      }
+    }
+  }
+}

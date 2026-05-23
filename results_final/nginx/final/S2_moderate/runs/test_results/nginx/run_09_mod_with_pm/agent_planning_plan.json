@@ -1,0 +1,153 @@
+{
+  "meta": {
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-23T22:47:00.629859Z",
+    "source_run_id": "04b4480d-4401-4fe9-ad01-26eef8672ddd"
+  },
+  "deployment": {
+    "tool_type": "service",
+    "mode": "docker-compose",
+    "rationale": "nginx is a long-running web service. Docker is available; docker-compose provides isolated, reproducible, high-performance deployment and avoids package conflicts (and simplifies port mapping if 80/443 are already in use).",
+    "prerequisites": [
+      "Docker Engine",
+      "Docker Compose plugin (docker compose)"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "workers": "auto",
+      "affinity": ""
+    },
+    "memory": {
+      "cache_mb": 2048,
+      "limits": "3g"
+    },
+    "network": {
+      "ports": [
+        9080,
+        9443
+      ],
+      "backlog": 65535,
+      "keepalive": 30
+    },
+    "storage": {
+      "fs": "ext4",
+      "mount_opts": [
+        "noatime",
+        "nodiratime",
+        "commit=60"
+      ],
+      "logs_path": "/var/log/nginx"
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "keepalive",
+        "proposed": 1,
+        "reason": "Enable persistent connections to reduce handshake overhead and improve throughput; aligns with a 30s keepalive timeout for high concurrency."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "tls",
+        "proposed": 1,
+        "reason": "Serve secure traffic on 9443; CPU has AES-NI/AVX2 for efficient crypto and TLS typically improves performance with modern clients."
+      },
+      {
+        "name": "ecdsaCertificate",
+        "proposed": 1,
+        "reason": "ECDSA certificates provide faster handshakes and smaller keys than RSA, reducing CPU and latency under high connection rates."
+      },
+      {
+        "name": "processCount",
+        "proposed": 8,
+        "reason": "12 logical CPUs available; set worker_processes to 8 (model max) for parallelism while staying within the allowed parameter range."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "nginx",
+    "caps": [
+      "NET_BIND_SERVICE"
+    ],
+    "tls": {
+      "enable": true,
+      "http2": true
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/nginx/access.log",
+      "error_log": "/var/log/nginx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": true,
+      "endpoint": "/nginx_status"
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Exact NGINX role (reverse proxy, static content, API gateway) and upstream/backends topology",
+    "Target traffic profile (peak RPS/concurrency, HTTP/1.1 vs HTTP/2 vs HTTP/3, WebSockets/long-lived connections, average payload sizes)",
+    "Whether service must also listen on 80/443 or only 9080/9443; plan for the existing listeners on 80/443/8080",
+    "TLS details: domains/SANs, certificate source and management (ACME vs provided), need for RSA fallback in addition to ECDSA, OCSP stapling endpoints",
+    "Requirement for HTTP/3/QUIC and allowance to open/forward UDP on 9443",
+    "Observability: logging format/retention, whether logs should go to stdout/stderr vs files, external shipper/stack (Loki/ELK/Cloud)",
+    "Cache strategy: what content to cache, cache key rules, desired hit ratio, persistence location, and eviction policy for 2 GB cache",
+    "Desired nginx image/tag and modules (mainline vs stable, need for brotli/headers-more/quic)",
+    "Docker/Compose versions and whether Docker Desktop/WSL2 resource limits are configured (cgroup v2 enabled, memory/CPU quotas enforceable)",
+    "Fronting components (CDN/ELB/ingress), need for PROXY protocol/X-Forwarded-For preservation/HSTS",
+    "Security/compliance constraints (cipher policy, FIPS, vulnerability scanning, hardening requirements, non-root user)",
+    "Clarify the 'keepalive=1' parameter semantics (client keep-alive vs upstream keepalive connections) and intended keepalive timeout/requests",
+    "Expected update/maintenance windows and zero-downtime reload expectations",
+    "Windows/WSL2 networking exposure needs (localhost-only vs LAN/Internet), firewall requirements and port-forwarding behavior",
+    "Persistence paths for TLS keys/config/logs and acceptable storage locations under WSL2 (avoid /mnt/c performance pitfalls)"
+  ],
+  "risks": [
+    "WSL2/Hyper-V environment adds NAT and I/O overhead; not ideal for high-performance or production-grade latency/throughput",
+    "Host ports 80/443/8080 already bound by unknown processes; collision if needed later for redirects/ACME/default ports",
+    "Backlog 65535 may be capped by net.core.somaxconn and tcp_max_syn_backlog defaults; without sysctl tuning, connection drops under burst load",
+    "Default Docker ulimits (nofile) often too low; risk of EMFILE and connection failures under high concurrency",
+    "Cgroups show unlimited quotas; without compose limits, NGINX can contend with host/other workloads or be OOM-killed unpredictably",
+    "Logging to container filesystem or Windows-mounted paths can be slow; unbounded log growth risks disk fill and degraded performance",
+    "ECDSA-only certificates can break legacy clients; TLS handshake cost spikes under high churn without session resumption/tickets",
+    "Sysctl/kernel tuning inside containers is limited; on WSL2, persistence of host-level sysctl changes may be unreliable across restarts",
+    "High keepalive timeout without tuning TIME_WAIT/ephemeral ports can lead to port exhaustion and connection table pressure",
+    "Docker port publishing through WSL2 may not expose services as expected to the Windows host/LAN without firewall/portproxy adjustments",
+    "Mismatch between sizing (workers auto) and recommended processCount=8; misconfiguration could under/overutilize CPUs",
+    "Ext4 mount options (noatime,nodiratime,commit=60) may not be configurable/meaningful in WSL2, reducing expected storage I/O gains",
+    "Current high system load (stress-ng, node) reduces available headroom; performance validation may be misleading",
+    "HTTP/3 requires UDP and newer nginx build; omission can hurt performance for clients expecting QUIC",
+    "Unknown processes on 80/443/8080 could indicate conflicting services or security exposure"
+  ],
+  "next_steps": [
+    "Confirm service role, traffic targets, HTTP versions, and whether 80/443 must be supported or only 9080/9443",
+    "Decide TLS strategy: obtain ECDSA + RSA certificates, enable OCSP stapling and session cache/tickets; choose ACME method (DNS-01 if 80/443 unavailable)",
+    "Select nginx image (e.g., nginx:mainline-alpine); if HTTP/3/brotli needed, choose/build an image with required modules",
+    "Draft docker-compose.yml publishing 9080:80 and 9443:443 (and 9443/udp if HTTP/3), set restart policy, healthchecks, and named volumes for config/certs",
+    "Enforce resource controls in compose: mem_limit=3g, cpus=8 (or as decided), ulimits nofile=200000, and logging options with rotation (e.g., max-size=100m, max-file=5)",
+    "Apply host/compose sysctls for high concurrency: net.core.somaxconn=65535, net.ipv4.tcp_max_syn_backlog=65535, net.core.netdev_max_backlog=65535, fs.file-max raised, and validate ip_local_port_range",
+    "Tune nginx.conf: worker_processes 8 (or auto), worker_connections high (e.g., 65535), reuseport, multi_accept on, accept_mutex off, keepalive_timeout 30s, keepalive_requests ~1000, sendfile on, tcp_nopush on, open_file_cache enabled",
+    "Set TLS policy: TLSv1.2/1.3 only with modern ciphers, enable HTTP/2 (and HTTP/3 if required), add HSTS if behind HTTPS-only policy",
+    "Route logs to stdout/stderr and rely on Docker log rotation; if file logs are mandatory, mount a volume on the WSL2 ext4 VHD (not /mnt/c) and set up logrotate",
+    "Validate Windows/WSL2 exposure: open Windows firewall for 9080/9443, confirm port publishing from WSL2 to host/LAN, and test external reachability",
+    "Investigate and remediate unknown listeners on 80/443/8080 or document coexistence strategy (fronting LB, different ports, or decommission)",
+    "Load test (wrk/vegeta) against 9080/9443 to establish baseline latency/throughput; iterate backlog/keepalive/worker/buffer tuning",
+    "Establish monitoring: nginx status/prometheus exporter, container metrics, and alerting for latency, 4xx/5xx, and saturation",
+    "Harden the container: run as non-root, drop NET_RAW and unnecessary caps, read-only rootfs, no-new-privileges, limit mounts",
+    "Plan config/cert backups and Git-based configuration management; define a zero-downtime reload process via nginx -s reload or USR2",
+    "If production-grade performance is required, plan migration from WSL2 to a native Linux host/VM with proper networking and sysctl persistence"
+  ]
+}

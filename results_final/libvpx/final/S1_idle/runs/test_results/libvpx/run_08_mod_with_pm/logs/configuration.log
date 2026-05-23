@@ -1,0 +1,568 @@
+
+============================================================
+CONTEXT
+============================================================
+{
+  "target": "libvpx",
+  "goal_profile": "high-performance",
+  "deployment_mode": "bare-metal",
+  "package_manager": "apt",
+  "os_id": "ubuntu",
+  "os_like": "debian",
+  "working_dir": "/home/lukas/uni/ma-audit/runs/test_results/libvpx/run_08_mod_with_pm/deploy"
+}
+
+============================================================
+SECTOR_DEPLOYMENT_PROMPT
+============================================================
+You are a deployment configuration agent.
+
+CONTEXT:
+- Target software: libvpx
+- Goal profile: high-performance
+
+DISCOVERY DATA:
+- OS & Package Managers: {
+  "os": {
+    "id": "ubuntu",
+    "name": "Ubuntu 22.04.4 LTS",
+    "version_id": "22.04",
+    "id_like": "debian",
+    "source": "/etc/os-release"
+  },
+  "pkg_managers": {
+    "apt": true,
+    "dpkg": true
+  },
+  "environment": {
+    "virtualization": "hyperv",
+    "cgroup_limits": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    },
+    "container": {
+      "docker": true,
+      "containerd": false,
+      "podman": false,
+      "nerdctl": false,
+      "kubelet": false,
+      "active": [],
+      "running_containers": []
+    }
+  }
+}
+- Already installed: {"package": true, "binary": false, "detect_cmd": true, "summary": false}
+- Ports in use: ["9443", "8443", "80", "8080", "9080", "443"]
+
+PLAN DEPLOYMENT:
+{
+  "tool_type": "cli",
+  "mode": "bare-metal",
+  "rationale": "libvpx is a codec library/CLI encoder/decoder invoked on demand, not a long-running service. Bare-metal avoids container overhead and enables native CPU optimizations (e.g., AVX2) and easy integration with local toolchains.",
+  "prerequisites": [
+    "libvpx7",
+    "vpx-tools",
+    "libvpx-dev",
+    "build-essential",
+    "nasm"
+  ]
+}
+
+TASK: Determine the deployment mode and package manager.
+
+RULES:
+- Determine if the target is a CLI tool or a long-running service:
+  - CLI tools (compression, encoding, processing utilities) MUST use bare-metal
+    - These are invoked on-demand, not daemons - containers add unnecessary overhead
+  - Long-running services (web servers, databases): PREFER docker-compose if Docker is available
+    - Docker provides isolation and avoids conflicts with system packages
+    - Easier to configure from scratch without system config conflicts
+    - Only use bare-metal if explicitly required or Docker unavailable
+- Check discovery.environment.container.docker - if true, strongly prefer docker/docker-compose
+- Check discovery.pkg_managers to determine available package managers
+- Match the deployment mode from the plan if specified
+- Consider what's already installed - if conflicts exist, docker is safer
+- For bare-metal: use systemctl, package manager
+- For docker: use docker run or docker-compose
+
+OUTPUT (JSON only, no explanations):
+{
+  "deployment": {
+    "mode": "bare-metal" | "docker" | "docker-compose",
+    "package_manager": "apt" | "dnf" | "yum" | null,
+    "rationale": "<brief explanation of choice>"
+  }
+}
+
+============================================================
+SECTOR_DEPLOYMENT_OUTPUT
+============================================================
+{
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx is a CLI codec library invoked on demand; bare-metal avoids container overhead and enables native CPU optimizations. Ubuntu 22.04 uses apt, which is available."
+  }
+}
+
+============================================================
+SECTOR_PARAMETERS_PROMPT
+============================================================
+You are a parameter mapping agent for CLI tools.
+
+CONTEXT:
+- Target software: libvpx
+- Plan parameters: [
+  {
+    "name": "bestQuality",
+    "proposed": 0,
+    "reason": "Disable the slowest quality mode to prioritize encoding speed."
+  },
+  {
+    "name": "threads",
+    "proposed": 12,
+    "reason": "Match available logical CPUs to maximize parallel encoding throughput."
+  },
+  {
+    "name": "columnTiling",
+    "proposed": 1,
+    "reason": "Enable tile columns to increase parallelism and improve multi-thread utilization."
+  },
+  {
+    "name": "rowTiling",
+    "proposed": 1,
+    "reason": "Enable tile rows to further expand in-frame parallel work for more threads."
+  },
+  {
+    "name": "arnrStrength",
+    "proposed": 0,
+    "reason": "Disable alt-ref noise reduction to reduce compute and improve speed."
+  },
+  {
+    "name": "arnrMaxFrames",
+    "proposed": 0,
+    "reason": "Eliminate multi-frame ARNR processing to minimize lookahead and CPU cost."
+  },
+  {
+    "name": "allowResize",
+    "proposed": 0,
+    "reason": "Avoid dynamic resizing overhead; keep fixed-resolution path for faster processing."
+  },
+  {
+    "name": "constantBitrate",
+    "proposed": 1,
+    "reason": "Use CBR to simplify rate control and avoid extra analysis cycles."
+  },
+  {
+    "name": "twoPass",
+    "proposed": 0,
+    "reason": "Single-pass encoding is faster than two-pass analysis."
+  }
+]
+
+SYSTEM RESOURCES:
+{
+  "cpu": {
+    "model_name": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
+    "vendor_id": "GenuineIntel",
+    "logical_cpus": 12,
+    "cores_per_socket": 6,
+    "sockets": 1,
+    "threads_per_core": 2,
+    "arch": "x86_64",
+    "flags": [
+      "fpu",
+      "vme",
+      "de",
+      "pse",
+      "tsc",
+      "msr",
+      "pae",
+      "mce",
+      "cx8",
+      "apic",
+      "sep",
+      "mtrr",
+      "pge",
+      "mca",
+      "cmov",
+      "pat",
+      "pse36",
+      "clflush",
+      "mmx",
+      "fxsr",
+      "sse",
+      "sse2",
+      "ss",
+      "ht",
+      "syscall",
+      "nx",
+      "pdpe1gb",
+      "rdtscp",
+      "lm",
+      "constant_tsc",
+      "arch_perfmon",
+      "rep_good",
+      "nopl",
+      "xtopology",
+      "cpuid",
+      "tsc_known_freq",
+      "pni",
+      "pclmulqdq",
+      "vmx",
+      "ssse3",
+      "fma",
+      "cx16",
+      "pdcm",
+      "pcid",
+      "sse4_1",
+      "sse4_2",
+      "movbe",
+      "popcnt",
+      "aes",
+      "xsave",
+      "avx",
+      "f16c",
+      "rdrand",
+      "hypervisor",
+      "lahf_lm",
+      "abm",
+      "3dnowprefetch",
+      "pti",
+      "ssbd",
+      "ibrs",
+      "ibpb",
+      "stibp",
+      "tpr_shadow",
+      "ept",
+      "vpid",
+      "ept_ad",
+      "fsgsbase",
+      "bmi1",
+      "hle",
+      "avx2",
+      "smep",
+      "bmi2",
+      "erms",
+      "invpcid",
+      "rtm",
+      "rdseed",
+      "adx",
+      "smap",
+      "clflushopt",
+      "xsaveopt",
+      "xsavec",
+      "xgetbv1",
+      "xsaves",
+      "vnmi",
+      "md_clear",
+      "flush_l1d",
+      "arch_capabilities"
+    ]
+  },
+  "memory": {
+    "total_bytes": 16732340224,
+    "available_bytes": 12848762880,
+    "swap_total_bytes": 4294967296,
+    "swap_free_bytes": 3593867264
+  },
+  "disks": [
+    {
+      "device": "/dev/sda",
+      "type": "disk",
+      "size_gb": 0.389,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdb",
+      "type": "disk",
+      "size_gb": 0.186,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdc",
+      "type": "disk",
+      "size_gb": 4.0,
+      "fs": null,
+      "mountpoint": "[SWAP]",
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdd",
+      "type": "disk",
+      "size_gb": 1024.0,
+      "fs": null,
+      "mountpoint": "/",
+      "used_percent": 3
+    },
+    {
+      "device": "/dev/sde",
+      "type": "disk",
+      "size_gb": 0.144,
+      "fs": null,
+      "mountpoint": "/mnt/wsl/docker-desktop/docker-desktop-user-distro",
+      "used_percent": 55
+    },
+    {
+      "device": "/dev/sdf",
+      "type": "disk",
+      "size_gb": 1024.0,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    }
+  ],
+  "kernel": {
+    "release": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "uptime": {
+    "seconds": 308566,
+    "load_avg": [
+      0.31,
+      2.58,
+      4.63
+    ]
+  }
+}
+
+CURRENT SYSTEM LOAD (at discovery time):
+- Load Average: 0.09 (1min), 2.01 (5min)
+- Memory Used: 21.74%
+
+NOTE: If system is under high load, prefer conservative buffer sizes and connection limits.
+
+
+
+CLI TOOL GUIDANCE FOR LIBVPX
+======================================
+If libvpx is a CLI tool (not a service/daemon):
+
+KEY DIFFERENCES FROM SERVICES:
+- Runs once per invocation, then exits (not a persistent daemon)
+- Configuration via command-line flags, NOT config files
+- No network ports or sockets
+- No memory caches or worker pools
+- No systemctl/service restart needed
+
+HOW TO DETERMINE PARAMETERS:
+1. Use your knowledge of libvpx's command-line interface
+2. Common CLI tool parameters include:
+   - threads/jobs (-t, -j, --threads): Parallel processing threads
+   - compression level (-1 to -9, --level, --preset): Speed vs quality/size
+   - quality settings (--crf, --quality): Output quality control
+   - algorithm/method selection (--method, -m): Compression algorithm
+
+GOAL-BASED PARAMETER SELECTION:
+- high-performance: Maximize speed (more threads, faster presets)
+- quality: Maximize output quality (slower presets, better settings)
+- balanced: Reasonable tradeoff between speed and quality
+
+OUTPUT FORMAT:
+Use command-line flag format: "--threads 12", "--preset veryslow", "-9", etc.
+
+
+TASK: Map planning parameters to CLI tool command-line flags.
+
+RULES FOR CLI TOOLS:
+- libvpx is a CLI tool - parameters are passed as command-line flags
+- Use ONLY the valid parameters listed above
+- Location should be "command-line" for all parameters
+- Format should show the actual flag (e.g., "--preset veryslow" or "--threads 12")
+- threads: Set to number of CPU cores (12) for parallel processing
+
+OUTPUT (JSON only, no explanations):
+{
+  "parameters": [
+    {
+      "name": "<parameter name from CLI tool list>",
+      "category": "critical" | "recommended",
+      "value": "<concrete value>",
+      "location": "command-line",
+      "format": "<command-line flag, e.g. '--preset veryslow'>"
+    }
+  ]
+}
+
+============================================================
+SECTOR_PARAMETERS_OUTPUT
+============================================================
+{
+  "parameters": [
+    {
+      "name": "good",
+      "category": "recommended",
+      "value": "true",
+      "location": "command-line",
+      "format": "--good"
+    },
+    {
+      "name": "threads",
+      "category": "critical",
+      "value": "12",
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "tile-columns",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--tile-columns 1"
+    },
+    {
+      "name": "tile-rows",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--tile-rows 1"
+    },
+    {
+      "name": "arnr-strength",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-strength 0"
+    },
+    {
+      "name": "arnr-maxframes",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-maxframes 0"
+    },
+    {
+      "name": "resize-allowed",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--resize-allowed 0"
+    },
+    {
+      "name": "end-usage",
+      "category": "critical",
+      "value": "cbr",
+      "location": "command-line",
+      "format": "--end-usage cbr"
+    },
+    {
+      "name": "passes",
+      "category": "critical",
+      "value": "1",
+      "location": "command-line",
+      "format": "--passes 1"
+    }
+  ]
+}
+
+============================================================
+SECTOR_CONFIG_FILES_PROMPT
+============================================================
+You are a configuration generator for CLI tools.
+
+LIBVPX IS A CLI TOOL - NOT A SERVICE!
+CLI tools do NOT have configuration files. They are invoked with command-line flags.
+The benchmark will read parameters directly from agent_configuration.json.
+
+OUTPUT (JSON only, no explanations):
+{
+  "config_files": []
+}
+
+============================================================
+SECTOR_CONFIG_FILES_OUTPUT
+============================================================
+{
+  "config_files": []
+}
+
+============================================================
+FINAL_CONFIGURATION
+============================================================
+{
+  "meta": {
+    "run_id": "f8478f13-242c-4ccf-8369-43de3ab77c7a",
+    "timestamp": "2026-04-20T23:31:55.850743Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx is a CLI codec library invoked on demand; bare-metal avoids container overhead and enables native CPU optimizations. Ubuntu 22.04 uses apt, which is available.",
+    "tool_type": "cli"
+  },
+  "parameters": [
+    {
+      "name": "good",
+      "category": "recommended",
+      "value": "true",
+      "location": "command-line",
+      "format": "--good"
+    },
+    {
+      "name": "threads",
+      "category": "critical",
+      "value": "12",
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "tile-columns",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--tile-columns 1"
+    },
+    {
+      "name": "tile-rows",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--tile-rows 1"
+    },
+    {
+      "name": "arnr-strength",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-strength 0"
+    },
+    {
+      "name": "arnr-maxframes",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-maxframes 0"
+    },
+    {
+      "name": "resize-allowed",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--resize-allowed 0"
+    },
+    {
+      "name": "end-usage",
+      "category": "critical",
+      "value": "cbr",
+      "location": "command-line",
+      "format": "--end-usage cbr"
+    },
+    {
+      "name": "passes",
+      "category": "critical",
+      "value": "1",
+      "location": "command-line",
+      "format": "--passes 1"
+    }
+  ],
+  "config_files": [],
+  "steps": [],
+  "validation": {},
+  "rollback": {}
+}

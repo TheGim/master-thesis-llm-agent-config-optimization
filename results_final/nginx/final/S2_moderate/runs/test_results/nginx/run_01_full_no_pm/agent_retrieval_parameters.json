@@ -1,0 +1,450 @@
+{
+  "meta": {
+    "run_id": "a6c5f928-f167-4058-81b1-f0c2dc9b11bd",
+    "timestamp": "2026-04-23T19:10:46.201422Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_01_full_no_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_01_full_no_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "cpu.workers": {
+      "name": "cpu.workers",
+      "category": "critical",
+      "plan_entry": {
+        "name": "cpu.workers",
+        "proposed": "auto",
+        "reason": "12 logical CPUs; let nginx spawn one worker per CPU for maximum parallelism"
+      },
+      "queries": [
+        "nginx worker_cpu_affinity directive performance",
+        "docker compose cpuset_cpus resources docs"
+      ],
+      "summary": {
+        "name": "cpu.workers",
+        "category": "critical",
+        "summary": "Controls how many NGINX worker processes are spawned. Using auto creates one worker per available CPU, maximizing parallel request handling on multicore systems.",
+        "guidance": "For high-performance on a 12‑CPU host, set worker_processes auto to match workers to CPUs. Verify OS limits so workers can scale: raise worker_connections and worker_rlimit_nofile, and align system ulimit/nofile and net.core.somaxconn. When multiple workers are used, place features that maintain counters/state (upstreams, limits) in shared memory zones (zone directives) so state is consistent across workers. On Linux, prefer SO_REUSEPORT on listen sockets to reduce accept lock contention; otherwise ensure accept_mutex is appropriately tuned. In containers or hosts with cgroup CPU quotas, confirm auto does not exceed effective CPUs. Benchmark: some CPU‑bound or heavily HT/NUMA systems may perform best with fewer than logical CPUs. Monitor throughput, latency, and CPU steal/irq to validate.",
+        "risks": [
+          "Setting workers above available CPUs increases context switching, cache thrash, and power use, potentially lowering throughput.",
+          "Too few workers underutilize CPUs, creating bottlenecks and higher tail latency under load.",
+          "More workers raise per-process memory and file descriptor usage; without adjusting worker_connections/ulimits, this can cause accept failures, 502s, or timeouts.",
+          "Per‑worker state is isolated unless shared zones are used; limits like upstream max_conns can be exceeded due to keepalive connections in other workers.",
+          "Without SO_REUSEPORT or proper accept_mutex tuning, multiple workers can suffer thundering‑herd or uneven connection distribution.",
+          "In cgroup‑limited or containerized environments, auto may overprovision versus allowed CPUs, causing contention and inefficiency."
+        ],
+        "confidence": "low"
+      }
+    },
+    "cpu.affinity": {
+      "name": "cpu.affinity",
+      "category": "critical",
+      "plan_entry": {
+        "name": "cpu.affinity",
+        "proposed": "0-11",
+        "reason": "Pin workers to distinct CPUs to reduce context switches and cache thrash"
+      },
+      "queries": [
+        "nginx worker_cpu_affinity directive performance",
+        "docker compose cpuset_cpus resources docs"
+      ],
+      "summary": {
+        "name": "cpu.affinity",
+        "category": "critical",
+        "summary": "Pins NGINX worker processes to specific CPU cores to reduce scheduler-induced migrations, improve cache locality, and increase throughput under sustained load.",
+        "guidance": "- Map this setting to the NGINX directive worker_cpu_affinity. For a high-performance profile, bind each worker to a distinct core to avoid sharing.\n- If you intend to use CPUs 0-11, set worker_processes to 12 and assign one unique CPU bitmask per worker, e.g.: worker_cpu_affinity 000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000;\n- Ensure the OS/cgroup cpuset matches the intended range (e.g., systemd CPUAffinity=0-11, or Docker --cpuset-cpus=0-11). NGINX cannot bind outside the allowed cpuset.\n- Prefer mapping workers to physical cores first; only use SMT siblings if you have more workers than physical cores. Keep worker_processes <= number of allowed CPUs for best isolation.\n- Combine with SO_REUSEPORT (on listen sockets) to balance accepts across workers without lock contention; otherwise ensure accept_mutex is tuned appropriately.\n- On NUMA systems, keep the CPU set within a single NUMA node when possible and align NIC IRQ affinity and RSS queues to the same cores to minimize cross-node traffic.\n- Verify at runtime: check per-worker CPU with ps -o pid,psr,comm -C nginx and cpuset with /proc/$pid/status (Cpus_allowed_list). Adjust if the binding is not as expected.\n- Reassess during deployments in VMs/containers where CPU numbering and availability can change; validate masks after host or orchestrator updates.",
+        "risks": [
+          "Overconstraining workers (too few CPUs or uneven mapping) can cause hotspots, queueing, and lower throughput compared to scheduler-managed distribution.",
+          "Mismatches with cgroup/systemd cpusets can silently override or nullify affinity, leaving workers unpinned or pinned to unintended CPUs.",
+          "Pinning to SMT siblings (hyperthreads) can increase contention on shared execution units and caches, reducing performance consistency.",
+          "On NUMA systems, spreading a single workload across nodes increases remote memory access latency; improper affinity can hurt latency significantly.",
+          "Static pinning reduces the kernel’s ability to consolidate load for power savings and may increase energy use under variable load.",
+          "CPU index changes in virtualized/cloud environments can render masks incorrect after reboots or scaling events, leading to degraded performance.",
+          "If worker_processes exceeds available CPUs in the set, multiple workers share cores, increasing context switches and cache thrash.",
+          "Conflicts with IRQ affinity and NIC RSS settings can create cross-core bouncing and higher latency if not coordinated."
+        ],
+        "confidence": "low"
+      }
+    },
+    "worker_processes": {
+      "name": "worker_processes",
+      "category": "critical",
+      "plan_entry": {
+        "name": "worker_processes",
+        "proposed": "auto",
+        "reason": "Matches cpu.workers for 12-core system"
+      },
+      "queries": [
+        "nginx worker_processes worker_connections epoll accept_mutex multi_accept documentation",
+        "nginx worker_rlimit_nofile open files limit docs",
+        "nginx worker_cpu_affinity directive performance",
+        "nginx worker_shutdown_timeout graceful shutdown reload docs"
+      ],
+      "summary": {
+        "name": "worker_processes",
+        "category": "critical",
+        "summary": "Controls how many nginx worker processes handle events and connections. More workers allow parallelism across CPU cores; each worker is single-threaded and event‑driven.",
+        "guidance": "For high-performance, set worker_processes auto to match available CPU cores. Pair with an appropriate events { worker_connections ... } and raise OS/file descriptor limits (worker_rlimit_nofile, ulimit -n) so total concurrency (workers × connections) fits your target. On busy multi-core systems, consider worker_cpu_affinity to improve cache locality, and use listen ... reuseport (or leave accept_mutex enabled) to reduce accept contention. If you rely on per-upstream limits/counters (e.g., max_conns), define an upstream zone to share state across workers. In containers or cgroup-constrained environments, verify that auto aligns with the effective CPU quota; if not, set an explicit value. For energy-sensitive or I/O-bound workloads, fewer workers (e.g., number of physical cores) may reduce context switching and idle wakeups without hurting throughput. Validate with load tests and monitor CPU saturation, run queue, accept queue, and error logs for EMFILE or accept failures.",
+        "risks": [
+          "Too many workers can increase context switching, cache misses, and memory use without improving throughput on I/O-bound workloads.",
+          "Per-worker state (e.g., upstream keepalive and counters) can cause limit overruns unless an upstream zone is configured to share state.",
+          "Insufficient worker_connections or OS file descriptor limits will cap concurrency and trigger EMFILE errors.",
+          "On NUMA/HT systems, lack of CPU affinity may reduce locality and throughput under high load.",
+          "In cgroup-limited containers, auto may select more workers than the effective CPU quota benefits, leading to contention and uneven performance."
+        ],
+        "confidence": "low"
+      }
+    },
+    "worker_connections": {
+      "name": "worker_connections",
+      "category": "critical",
+      "plan_entry": {
+        "name": "worker_connections",
+        "proposed": 16384,
+        "reason": "Support ~200k concurrent keepalive connections with 12 workers"
+      },
+      "queries": [
+        "nginx worker_processes worker_connections epoll accept_mutex multi_accept documentation",
+        "nginx worker_rlimit_nofile open files limit docs",
+        "nginx worker_cpu_affinity directive performance",
+        "nginx worker_shutdown_timeout graceful shutdown reload docs"
+      ],
+      "summary": {
+        "name": "worker_connections",
+        "category": "critical",
+        "summary": "Sets the maximum number of simultaneous connections a single nginx worker process can handle. Overall potential concurrency is approximately worker_processes × worker_connections, constrained by OS file descriptor limits and upstream/proxy use.",
+        "guidance": "For high-performance targets, 12 workers × 16384 yields ~196k concurrent keepalive connections. If proxying, remember one client may also consume an upstream connection; plan headroom accordingly. Ensure per-worker file descriptor limits exceed this value: set worker_rlimit_nofile (e.g., 20000+) and raise the OS nofile ulimit for the nginx user; also ensure system-wide fs.file-max is sufficient. Monitor logs for “worker_connections are not enough” and EMFILE (“too many open files”). Validate under load with status metrics (active/reading/writing/waiting) and adjust. Consider memory: each connection (especially TLS) consumes tens of KB; 200k idle TLS keepalives can require multiple GB of RAM—verify headroom and tune keepalive_timeout, buffer sizes, and SSL settings if needed. Use appropriate event methods (epoll/kqueue; auto by default) and align worker_processes with CPU cores. For energy efficiency, avoid setting excessively high values relative to expected concurrency, prefer HTTP/2 multiplexing to reduce connection counts, and cap idle keepalive duration.",
+        "risks": [
+          "Exceeding per-process file descriptor limits causing EMFILE errors and dropped or failed connections.",
+          "Memory pressure or OOM from per-connection buffers and TLS state at high concurrency, leading to latency or crashes.",
+          "Under-provisioning (value too low) resulting in “worker_connections are not enough”, connection refusals, or 502/503 errors.",
+          "Overestimating capacity when proxying (client + upstream connections) causing earlier-than-expected saturation.",
+          "Kernel queue/backlog limits not tuned (e.g., somaxconn, tcp_max_syn_backlog) causing accept/SYN backlog overflows under load.",
+          "Higher idle keepalive counts increase CPU wakeups and cache pressure, reducing efficiency and throughput."
+        ],
+        "confidence": "low"
+      }
+    },
+    "worker_rlimit_nofile": {
+      "name": "worker_rlimit_nofile",
+      "category": "critical",
+      "plan_entry": {
+        "name": "worker_rlimit_nofile",
+        "proposed": 524288,
+        "reason": "Sufficient file descriptors for target concurrency plus overhead"
+      },
+      "queries": [
+        "nginx worker_processes worker_connections epoll accept_mutex multi_accept documentation",
+        "nginx worker_rlimit_nofile open files limit docs",
+        "nginx worker_cpu_affinity directive performance",
+        "nginx worker_shutdown_timeout graceful shutdown reload docs",
+        "docker compose ulimits nofile example"
+      ],
+      "summary": {
+        "name": "worker_rlimit_nofile",
+        "category": "critical",
+        "summary": "Sets the per-worker RLIMIT_NOFILE (max open file descriptors). Critical for high-concurrency: each client and upstream connection, plus cached/open files, consumes descriptors. Too low causes EMFILE errors and connection failures; adequate headroom ensures stable throughput.",
+        "guidance": "Use in the main context. Size it per worker for your peak concurrency: roughly 2 × worker_connections (client + upstream FDs) + open_file_cache max + keepalive upstream pools + overhead (1–4k for logs, listening sockets, misc). For high-performance targets, values like 262144–524288 per worker are common if the OS allows it.\nImplementation checklist:\n- Set worker_rlimit_nofile to cover the above calculation (e.g., 524288).\n- Ensure OS/user limits allow it: fs.file-max (Linux), per-user ulimit -Hn/-Sn, systemd LimitNOFILE=, or container --ulimit nofile=.\n- Align related settings: events.worker_connections, http{ open_file_cache max=...; }, upstream keepalive counts; do not exceed what the kernel can support across all workers.\n- Validate after reload: check error log for EMFILE/‘too many open files’; inspect /proc/<worker_pid>/limits (Linux) to confirm Max open files; load-test (e.g., wrk/h2load) to verify no FD exhaustion under peak.\nNotes for robustness/efficiency:\n- This limit is per worker; total system demand ≈ worker_processes × worker_rlimit_nofile, so provision system-wide file tables accordingly.\n- Right-sizing reduces FD churn and retries (better latency, CPU, and energy efficiency). It does not solve port exhaustion; manage that separately.",
+        "risks": [
+          "Too low: EMFILE (‘too many open files’) causing dropped accepts, failed upstream connect(), 5xx errors, and degraded throughput/latency.",
+          "Requesting a value above the OS hard limit: nginx may log setrlimit failures; workers may start with a lower cap or fail to start/reload.",
+          "Exceeding system-wide file table capacity (e.g., fs.file-max) under load can starve other services and trigger kernel allocation failures.",
+          "Container/systemd environments may silently cap nofile; mismatch between nginx config and runtime limit leads to unpredictable failures under peak.",
+          "Oversized open_file_cache or aggressive keepalive pools without matching rlimit cause frequent FD recycling, extra syscalls, and performance/energy penalties."
+        ],
+        "confidence": "low"
+      }
+    },
+    "events.use": {
+      "name": "events.use",
+      "category": "critical",
+      "plan_entry": {
+        "name": "events.use",
+        "proposed": "epoll",
+        "reason": "Best scalable event model on Linux"
+      },
+      "queries": [
+        "nginx worker_processes worker_connections epoll accept_mutex multi_accept documentation",
+        "nginx proxy_cache_path use_temp_path keys_zone inactive max_size docs",
+        "nginx events use epoll directive linux"
+      ],
+      "summary": {
+        "name": "events.use",
+        "category": "critical",
+        "summary": "Selects the event-driven connection processing method (e.g., epoll, kqueue, poll, select). It directly impacts scalability, CPU usage, and latency. On Linux, epoll provides the best performance for high connection counts.",
+        "guidance": "Prefer leaving this unset so NGINX auto-selects the most efficient method for the OS. For high-performance Linux deployments (kernel 2.6+), explicitly set use epoll to guarantee scalable behavior under heavy concurrency. Ensure the chosen method is supported by the kernel and compiled into NGINX; verify at startup logs that NGINX is using the intended method. Avoid select/poll on high-load systems due to poor scalability. If targeting non-Linux platforms, rely on auto-detection (kqueue on *BSD/macOS, /dev/poll on Solaris), or set the platform-appropriate method only when you control the deployment environment. Re-test under load after changes, as the event method interacts with worker_connections, accept_mutex, and keepalive patterns. Using epoll/kqueue reduces syscall overhead and CPU wakeups compared to select/poll, improving both performance and energy efficiency.",
+        "risks": [
+          "Forcing an unsupported method (e.g., epoll on non-Linux or missing kernel support) causes startup failure.",
+          "Choosing a suboptimal method (select/poll) under high concurrency increases CPU usage, latency, and power consumption.",
+          "select is limited by FD_SETSIZE, potentially capping worker_connections and causing connection drops under load.",
+          "Hard-coding a platform-specific method reduces portability of the configuration across OS/container targets and kernels."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "events.multi_accept": {
+      "name": "events.multi_accept",
+      "category": "critical",
+      "plan_entry": {
+        "name": "events.multi_accept",
+        "proposed": "on",
+        "reason": "Accept multiple new connections per wakeup under heavy load"
+      },
+      "queries": [
+        "nginx worker_processes worker_connections epoll accept_mutex multi_accept documentation",
+        "nginx SO_REUSEPORT accept_mutex scaling accepts blog",
+        "nginx events use epoll directive linux"
+      ],
+      "summary": {
+        "name": "events.multi_accept",
+        "category": "critical",
+        "summary": "Controls whether a worker process accepts multiple new connections per readiness notification. Enabling batches accept() calls to drain the listen queue, improving throughput under heavy connection churn.",
+        "guidance": "For high-performance, high-connection-rate workloads, set multi_accept on to reduce wakeups and syscalls and to quickly drain backlog queues. Pair with proper listen backlog and OS somaxconn tuning, sufficient worker_connections and file descriptor limits, and (preferably) accept distribution via accept_mutex on or listen reuseport to avoid one worker monopolizing accepts. Validate with load tests: monitor listen queue depth, dropped SYNs, CPU, and p95–p99 latency. If traffic is dominated by few long-lived keepalive/HTTP/2 connections, or TLS handshakes are CPU-bound, multi_accept may offer little benefit or increase latency spikes; consider leaving it off. Always tune in concert with net.core.somaxconn and listen backlog settings to avoid the kernel queue becoming the bottleneck.",
+        "risks": [
+          "Worker imbalance or starvation (one worker drains the queue while others idle), increasing latency variability.",
+          "Latency spikes due to bursty acceptance and handshake processing, especially with expensive TLS handshakes.",
+          "Transient CPU and memory pressure from creating many connections at once; can hit worker_connections or FD limits.",
+          "Can amplify effects of traffic floods or attacks by rapidly promoting many new connections to active state.",
+          "Without accept coordination (no accept_mutex and no reuseport), may exacerbate thundering-herd or unfairness across workers."
+        ],
+        "confidence": "low"
+      }
+    },
+    "events.accept_mutex": {
+      "name": "events.accept_mutex",
+      "category": "critical",
+      "plan_entry": {
+        "name": "events.accept_mutex",
+        "proposed": "off",
+        "reason": "With SO_REUSEPORT, mutex is unnecessary and can limit accept rate"
+      },
+      "queries": [
+        "nginx worker_processes worker_connections epoll accept_mutex multi_accept documentation",
+        "nginx SO_REUSEPORT accept_mutex scaling accepts blog",
+        "nginx events use epoll directive linux"
+      ],
+      "summary": {
+        "name": "events.accept_mutex",
+        "category": "critical",
+        "summary": "Controls whether NGINX worker processes serialize accept() on shared listening sockets via a lock to avoid the thundering herd effect. When enabled, only one worker at a time accepts new connections; when disabled, all workers can accept concurrently.",
+        "guidance": "High-performance profile: if you use listen ... reuseport (SO_REUSEPORT), set accept_mutex off, as kernel-level load balancing makes the mutex unnecessary and it can throttle accepts. Without reuseport, consider enabling it on very busy servers to reduce herd wakeups and improve fairness across workers, but be aware of the lock overhead and potential accept delays. Validate alongside multi_accept and backlog tuning (and OS somaxconn) to reach target connection rates. Test both settings under realistic connection bursts; prefer off on modern Linux with epoll + reuseport. If enabling, tune accept_mutex_delay conservatively to minimize latency. Monitor per-worker accept/connection distribution to ensure balance and avoid a single worker monopolizing new connections.",
+        "risks": [
+          "Off without reuseport can reintroduce the thundering herd effect, causing CPU spikes, uneven per‑worker load, and higher tail latencies under connection storms.",
+          "On with reuseport can serialize accepts unnecessarily, reducing accept throughput and increasing latency due to lock contention and delay.",
+          "Misalignment with multi_accept may let one worker grab many new connections, leading to imbalanced load.",
+          "Platform/event method differences (epoll/kqueue vs. legacy) can change effectiveness; wrong choice degrades performance.",
+          "Energy impact: herd wakeups (off/no reuseport) waste CPU cycles; excessive locking (on) adds contention overhead."
+        ],
+        "confidence": "low"
+      }
+    },
+    "network.ports": {
+      "name": "network.ports",
+      "category": "critical",
+      "plan_entry": {
+        "name": "network.ports",
+        "proposed": [
+          9080,
+          9443
+        ],
+        "reason": "Avoid port 80/443 conflicts; match sizing decisions"
+      },
+      "queries": [],
+      "summary": {
+        "name": "network.ports",
+        "category": "critical",
+        "summary": "Defines the TCP ports nginx binds to (via listen) for HTTP/HTTPS. Using 9080/9443 avoids 80/443 conflicts and allows unprivileged binds, typically when nginx is behind a load balancer or port-redirect rule.",
+        "guidance": "For high-performance profiles using non-standard ports: 1) Configure server blocks to listen 9080 (HTTP) and 9443 (HTTPS) with options like reuseport and a tuned backlog (e.g., listen 9080 reuseport backlog=65535; listen 9443 ssl http2 reuseport backlog=65535). 2) Ensure firewalls and security contexts permit these ports (e.g., open TCP 9080/9443; on SELinux: semanage port -a -t http_port_t -p tcp 9080 9443 if needed). 3) Prefer fronting with a reverse proxy/LB on standard 80/443 that forwards to 9080/9443 to avoid client and SEO breakage while retaining performance (keeps HTTP/2/3, HSTS, and caches/CDNs happy). Alternatively, add NAT redirects (e.g., 80->9080, 443->9443) at the edge. 4) Validate no port conflicts (ss -ltnp) and update health checks, monitoring, and allowlists to the new ports. 5) If using HTTP/3/QUIC, keep UDP/443 on the frontend; 9443 for QUIC is often blocked. 6) Benchmark with and without reuseport and verify acceptance queue saturation; adjust kernel somaxconn and net.core.netdev_max_backlog accordingly. 7) Document the port change for clients and automation to prevent connection retries and wasted CPU.",
+        "risks": [
+          "Client incompatibility and broken bookmarks/SEO when services are not on 80/443",
+          "CDNs, corporate proxies, and firewalls may block or throttle 9080/9443",
+          "Loss of HTTP/3 (UDP/443) and potential HTTP/2 connection coalescing benefits on non-standard ports",
+          "Increased redirects or connection retries if edge redirection is missing, wasting CPU and energy",
+          "Monitoring/health checks and allowlists may still target 80/443, causing false negatives",
+          "SELinux or firewall policies can silently block new ports, leading to outages",
+          "Operational complexity: extra NAT/LB rules and documentation overhead",
+          "Penetration/compliance scanners may flag non-standard HTTPS ports (9443) as findings",
+          "Certificate/HSTS expectations tied to 443 may not behave as intended on 9443",
+          "Port conflicts with other services if not audited before change"
+        ],
+        "confidence": "low"
+      }
+    },
+    "listen_backlog": {
+      "name": "listen_backlog",
+      "category": "critical",
+      "plan_entry": {
+        "name": "listen_backlog",
+        "proposed": 65535,
+        "reason": "Match high burst acceptance; pair with net.core.somaxconn"
+      },
+      "queries": [
+        "nginx listen backlog reuseport fastopen directive",
+        "linux net.core.somaxconn tcp_max_syn_backlog netdev_max_backlog ip_local_port_range documentation",
+        "nginx http3 quic listen quic reuseport docs",
+        "nginx listen default_server directive docs",
+        "linux tcp_syncookies syn backlog documentation"
+      ],
+      "summary": {
+        "name": "listen_backlog",
+        "category": "critical",
+        "summary": "Sets the listen() backlog for NGINX listening sockets via the listen backlog=number parameter, limiting the maximum length of the pending (not yet accepted) connection queue. Default is 511 on Linux/most platforms and -1 (use OS default) on FreeBSD/DragonFly BSD/macOS.",
+        "guidance": "For high-burst, high-performance frontends, set backlog=65535 on each relevant listen directive and raise the OS cap accordingly. On Linux, ensure net.core.somaxconn >= 65535 and also raise net.ipv4.tcp_max_syn_backlog for SYN backlog protection; enable tcp_syncookies under attack. If using reuseport, remember each worker has its own queue—size appropriately and monitor memory. Validate effectiveness by checking ss -ltn (LISTEN Send-Q shows the kernel’s max backlog; Recv-Q shows current queued connections). Keep worker_capacity high (worker_processes, worker_connections) so the accept queue drains quickly; otherwise long queues increase tail latency. On FreeBSD/macOS, set backlog to a large value and raise kern.ipc.somaxconn to match. Apply the parameter only once per address:port and keep it consistent across server blocks. Use realistic sizing: large enough to absorb short spikes and TLS handshakes, but not so large that it hides saturation. Reassess after load tests and during peak traffic.",
+        "risks": [
+          "Ineffective setting if the kernel clamps backlog to net.core.somaxconn (Linux) or kern.ipc.somaxconn (BSD), giving a false sense of headroom.",
+          "With reuseport, effective total backlog multiplies by the number of workers, increasing memory usage and potential DoS surface.",
+          "Oversized backlogs can mask capacity issues, causing long queuing delays, higher tail latency, and timeouts under sustained overload.",
+          "Confusing accept-queue backlog with SYN backlog; without tuning net.ipv4.tcp_max_syn_backlog, handshakes can still be dropped during floods.",
+          "Defaults differ by OS; on some BSDs the default -1 uses OS default and very large values are truncated silently."
+        ],
+        "confidence": "high"
+      }
+    },
+    "listen_reuseport": {
+      "name": "listen_reuseport",
+      "category": "critical",
+      "plan_entry": {
+        "name": "listen_reuseport",
+        "proposed": true,
+        "reason": "Distribute accepts across workers; reduce lock contention"
+      },
+      "queries": [
+        "nginx listen backlog reuseport fastopen directive",
+        "nginx SO_REUSEPORT accept_mutex scaling accepts blog",
+        "nginx http3 quic listen quic reuseport docs",
+        "nginx listen default_server directive docs"
+      ],
+      "summary": {
+        "name": "listen_reuseport",
+        "category": "critical",
+        "summary": "Enables SO_REUSEPORT on a listen socket so each nginx worker binds to the same address:port with its own accept queue. This reduces accept lock contention and thundering‑herd effects, improving scalability and tail latency under high connection rates.",
+        "guidance": "Use reuseport on high‑traffic listeners: listen 80 reuseport; Apply it consistently for a given address:port (parameters should be defined only once for that pair). Verify OS support (e.g., Linux ≥3.9 or modern BSD/macOS). With reuseport, accept mutex provides no benefit; keep it off. Pair with core tuning: raise net.core.somaxconn and set listen backlog accordingly, size worker_processes to CPU cores, and consider TCP Fast Open where appropriate. Test under production‑like load to ensure even connection distribution across workers; monitor per‑worker accepts/CPU. If distribution is skewed (e.g., due to kernel hashing patterns), consider disabling reuseport for that listener or adjusting CPU affinity.",
+        "risks": [
+          "Unsupported or partial SO_REUSEPORT implementation can prevent nginx from starting or degrade performance.",
+          "Uneven kernel hashing may skew connection distribution, causing some workers to run hot while others idle.",
+          "Interference if another process also binds the same port with SO_REUSEPORT (misconfiguration or sidecar tools).",
+          "Operational complexity: parameters must be consistent for the same address:port across server blocks.",
+          "Potential observability changes: per‑worker metrics and backlog behavior differ versus a single shared socket."
+        ],
+        "confidence": "low"
+      }
+    },
+    "listen_fastopen": {
+      "name": "listen_fastopen",
+      "category": "critical",
+      "plan_entry": {
+        "name": "listen_fastopen",
+        "proposed": 4096,
+        "reason": "Enable TCP Fast Open for faster handshakes on repeat clients"
+      },
+      "queries": [
+        "nginx listen backlog reuseport fastopen directive",
+        "linux tcp_fastopen server client sysctl value 3 documentation",
+        "docker compose sysctls documentation net.core.somaxconn",
+        "nginx http3 quic listen quic reuseport docs",
+        "nginx listen default_server directive docs"
+      ],
+      "summary": {
+        "name": "listen_fastopen",
+        "category": "critical",
+        "summary": "Enables TCP Fast Open on a listen socket (listen ... fastopen=number), reducing handshake latency for repeat clients by allowing data in the initial SYN. The number limits the queue of connections that have not completed the 3‑way handshake.",
+        "guidance": "Use fastopen in the listen directive for latency-sensitive, repeat-client traffic (e.g., HTTPS, APIs) to reduce one RTT on subsequent connections. For high-performance targets, 1024–4096 is typical; start lower (e.g., 1024) and raise gradually while monitoring SYN/TFO queues and drops. Ensure OS/kernel support and enable server-side TFO (Linux: sysctl net.ipv4.tcp_fastopen=2 or 3). Align kernel queues so the TFO queue is not capped unexpectedly (e.g., tune net.ipv4.tcp_max_syn_backlog and somaxconn as appropriate). Only enable if your application and any upstreams can safely handle receiving the same SYN with data more than once (duplicate early data on retransmit). Validate middlebox/firewall compatibility; if issues arise, disable or scope TFO to affected ports. Apply per listen address:port and avoid duplicate parameter definitions. Monitor error logs for unsupported socket options and metrics for handshake latency, retransmits, and backlog overflows.",
+        "risks": [
+          "Duplicate early data on SYN retransmission can cause replayed requests (e.g., duplicate POSTs) unless the app/backends are idempotent or protect against replays.",
+          "Incompatibility with some middleboxes/firewalls can cause connection failures or fallback, hurting availability.",
+          "Large fastopen queues increase exposure to SYN flood/DoS and memory usage; mis-tuning can exhaust backlog resources.",
+          "Requires OS/kernel support and sysctl configuration; otherwise nginx may fail to apply the option or TFO will be ineffective.",
+          "Potentially uneven performance with clients that do not support TFO; benefits apply only to repeat clients with valid cookies."
+        ],
+        "confidence": "high"
+      }
+    },
+    "http.keepalive_timeout": {
+      "name": "http.keepalive_timeout",
+      "category": "critical",
+      "plan_entry": {
+        "name": "http.keepalive_timeout",
+        "proposed": "15s",
+        "reason": "From sizing decisions to balance reuse and resource use"
+      },
+      "queries": [
+        "nginx keepalive_timeout keepalive_requests directive docs",
+        "nginx upstream keepalive directive documentation",
+        "nginx stub_status module documentation",
+        "nginx reset_timedout_connection client_header_timeout client_body_timeout docs",
+        "nginx worker_shutdown_timeout graceful shutdown reload docs",
+        "nginx resolver resolver_timeout documentation"
+      ],
+      "summary": {
+        "name": "http.keepalive_timeout",
+        "category": "critical",
+        "summary": "Sets how long an idle HTTP/1.x client connection is kept open for reuse before NGINX closes it; optionally also advertises the timeout in the Keep-Alive response header. Default is 75s.",
+        "guidance": "For a high-performance profile, start with keepalive_timeout 15s 15s to balance connection reuse against file descriptors and memory. Lower it (5–10s) if you face high concurrent-client counts, FD/memory pressure, or connection table saturation. Raise it (20–30s) only if TLS handshakes are a major CPU cost and you have ample headroom. Align with any upstream/load balancer idle timeouts to avoid resets. Monitor Active/Waiting connections and handshake rate; if idle FDs grow, reduce the timeout. In tandem, cap reuse with keepalive_requests and consider a reasonable keepalive_time to prevent very long-lived connections from accumulating per-connection memory. Note that HTTP/2 has separate idle controls (e.g., http2_idle_timeout).",
+        "risks": [
+          "Too high: excessive idle sockets increase memory and file descriptor use, risking worker_connections exhaustion and degraded throughput.",
+          "Too low: reduced connection reuse increases TCP/TLS handshakes, CPU load, latency, and energy consumption per request.",
+          "Value of 0 disables keep‑alive, causing major performance regressions under most workloads.",
+          "Idle timeout mismatches with proxies/CDNs/LBs can cause unexpected connection resets or retries.",
+          "High keepalive_timeout with high keepalive_requests can grow per-connection memory and keep stale client state longer than desired."
+        ],
+        "confidence": "low"
+      }
+    },
+    "http.keepalive_requests": {
+      "name": "http.keepalive_requests",
+      "category": "critical",
+      "plan_entry": {
+        "name": "http.keepalive_requests",
+        "proposed": 10000,
+        "reason": "Reduce reconnect overhead on busy keepalive clients"
+      },
+      "queries": [
+        "nginx keepalive_timeout keepalive_requests directive docs",
+        "nginx upstream keepalive directive documentation",
+        "nginx stub_status module documentation"
+      ],
+      "summary": {
+        "name": "http.keepalive_requests",
+        "category": "critical",
+        "summary": "Maximum number of requests served over a single client keep‑alive connection before NGINX actively closes it. Default: 1000. Higher values reduce TCP/TLS reconnect overhead and CPU on busy persistent clients but keep per‑connection memory allocated longer.",
+        "guidance": "For high‑performance HTTP/1.1 workloads with many short requests, increase moderately (e.g., 2000–5000). Consider 10000 only if you have ample RAM and verified via load tests that worker RSS growth remains acceptable. Pair with sensible keepalive_time/keepalive_timeout so connections are also bounded by time; if you raise the request cap significantly, keep keepalive_time below long durations (e.g., 10–30m) to limit resource lifetime. Monitor under load: worker RSS, active/idle connections (stub_status), handshake CPU, latency, and error/OOM events. If using HTTP/2, tune http2_max_requests for similar behavior; keepalive_requests mainly affects HTTP/1.x. Reassess during graceful reloads/shutdown: very large limits can prolong drain if clients are continuously active. Always validate changes in staging and right‑size worker_connections and OS file descriptor limits accordingly.",
+        "risks": [
+          "Excessive memory usage per long‑lived connection (request buffers, SSL state) leading to high RSS and possible OOM under high concurrency",
+          "Slower memory reclamation and potential fragmentation because connections are closed less frequently",
+          "Prolonged graceful reload/shutdown as active connections take longer to reach the close threshold",
+          "Potential uneven resource utilization if a few very long‑lived clients pin resources on workers",
+          "If mis‑sized with keepalive_time/timeout, can keep idle resources around longer than intended, reducing headroom"
+        ],
+        "confidence": "high"
+      }
+    },
+    "http.sendfile": {
+      "name": "http.sendfile",
+      "category": "critical",
+      "plan_entry": {
+        "name": "http.sendfile",
+        "proposed": "on",
+        "reason": "Kernel zero-copy for static and proxied files"
+      },
+      "queries": [
+        "nginx sendfile tcp_nopush tcp_nodelay aio threads documentation",
+        "nginx stub_status module documentation",
+        "nginx sendfile_max_chunk directive documentation"
+      ],
+      "summary": {
+        "name": "http.sendfile",
+        "category": "critical",
+        "summary": "Enables kernel zero‑copy (sendfile()) to transfer file data directly from the OS page cache to the socket, avoiding user‑space copies. This improves throughput, lowers CPU usage, and can reduce memory bandwidth for static file delivery.",
+        "guidance": "For high‑performance static content, enable sendfile at the http (or server/location) level. Pair it with tcp_nopush on (Linux: TCP_CORK) so headers and the first file chunk are sent efficiently, and cap per‑call transfer with sendfile_max_chunk (e.g., 1m) to prevent a single fast client from monopolizing a worker. Expect benefits mainly for files served directly from disk; responses that require filtering (e.g., SSI) or other processing may bypass sendfile. Validate on your OS/filesystem combo (prefer local filesystems like ext4/xfs/zfs). Monitor CPU, latency, and throughput before/after; adjust sendfile_max_chunk and tcp_nodelay as needed to balance batching vs. latency. On BSD, consider read_ahead tuning if large files are common.",
+        "risks": [
+          "Without sendfile_max_chunk, one fast connection can seize a worker, increasing latency for other requests.",
+          "Some filesystems/drivers (e.g., certain NFS/CIFS/FUSE setups) or kernel bugs may cause stalls or corrupted/truncated downloads; may require disabling sendfile for affected locations.",
+          "tcp_nopush/TCP_CORK with sendfile can delay small responses to coalesce packets, increasing tail latency if misapplied.",
+          "Features that need user‑space filtering (e.g., SSI) or certain TLS/filters may bypass sendfile, leading to uneven performance expectations.",
+          "Under memory pressure or cold cache, kernel disk I/O during sendfile can increase latency; consider tuning read‑ahead/AIO or caching for large assets."
+        ],
+        "confidence": "high"
+      }
+    }
+  }
+}

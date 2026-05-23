@@ -1,0 +1,452 @@
+{
+  "meta": {
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "os": "ubuntu",
+    "version_hint": "22.04",
+    "timestamp": "2026-04-23T07:36:58.370645Z",
+    "source_run_id": "ec38455f-e613-4f8a-bb1d-c5ccd047ac86"
+  },
+  "queries": [
+    {
+      "q": "site:nginx.org worker_processes auto worker_connections epoll events module",
+      "tags": [
+        "nginx-config",
+        "performance-tuning"
+      ],
+      "must_have": [
+        "worker_processes",
+        "worker_connections",
+        "epoll"
+      ],
+      "nice_to_have": [
+        "events",
+        "multi_accept",
+        "worker_rlimit_nofile"
+      ]
+    },
+    {
+      "q": "site:nginx.org listen directive reuseport fastopen backlog",
+      "tags": [
+        "nginx-config",
+        "networking",
+        "performance-tuning"
+      ],
+      "must_have": [
+        "reuseport",
+        "fastopen"
+      ],
+      "nice_to_have": [
+        "backlog",
+        "listen"
+      ]
+    },
+    {
+      "q": "site:nginx.org keepalive_timeout keepalive_requests sendfile tcp_nopush tcp_nodelay",
+      "tags": [
+        "nginx-config",
+        "http",
+        "performance-tuning"
+      ],
+      "must_have": [
+        "keepalive_timeout",
+        "keepalive_requests"
+      ],
+      "nice_to_have": [
+        "sendfile",
+        "tcp_nopush",
+        "tcp_nodelay"
+      ]
+    },
+    {
+      "q": "site:nginx.org aio threads thread_pool directive",
+      "tags": [
+        "nginx-config",
+        "io",
+        "performance-tuning"
+      ],
+      "must_have": [
+        "aio",
+        "thread_pool"
+      ],
+      "nice_to_have": [
+        "directio",
+        "aio_write"
+      ]
+    },
+    {
+      "q": "site:nginx.org open_file_cache open_file_cache_valid open_file_cache_min_uses",
+      "tags": [
+        "nginx-config",
+        "caching",
+        "performance-tuning"
+      ],
+      "must_have": [
+        "open_file_cache"
+      ],
+      "nice_to_have": [
+        "open_file_cache_valid",
+        "open_file_cache_min_uses"
+      ]
+    },
+    {
+      "q": "site:nginx.org gzip module gzip_types gzip_comp_level",
+      "tags": [
+        "nginx-config",
+        "compression",
+        "performance-tuning"
+      ],
+      "must_have": [
+        "gzip_types",
+        "gzip_comp_level"
+      ],
+      "nice_to_have": [
+        "gzip",
+        "gzip_min_length"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_v2_module http2 listen ssl alpn",
+      "tags": [
+        "nginx-config",
+        "http2",
+        "tls"
+      ],
+      "must_have": [
+        "ngx_http_v2_module",
+        "http2"
+      ],
+      "nice_to_have": [
+        "ALPN",
+        "listen",
+        "ssl"
+      ]
+    },
+    {
+      "q": "site:nginx.org ssl_protocols ssl_session_cache ssl_session_timeout ssl_buffer_size",
+      "tags": [
+        "nginx-config",
+        "tls",
+        "security"
+      ],
+      "must_have": [
+        "ssl_protocols",
+        "ssl_session_cache"
+      ],
+      "nice_to_have": [
+        "ssl_session_timeout",
+        "ssl_buffer_size",
+        "ssl_prefer_server_ciphers"
+      ]
+    },
+    {
+      "q": "site:nginx.org proxy_cache_path keys_zone max_size inactive use_temp_path=off",
+      "tags": [
+        "nginx-config",
+        "caching",
+        "reverse-proxy"
+      ],
+      "must_have": [
+        "proxy_cache_path",
+        "keys_zone"
+      ],
+      "nice_to_have": [
+        "max_size",
+        "inactive",
+        "use_temp_path=off"
+      ]
+    },
+    {
+      "q": "site:nginx.org proxy_cache directive cache_bypass no_cache",
+      "tags": [
+        "nginx-config",
+        "caching",
+        "reverse-proxy"
+      ],
+      "must_have": [
+        "proxy_cache"
+      ],
+      "nice_to_have": [
+        "proxy_cache_bypass",
+        "proxy_no_cache"
+      ]
+    },
+    {
+      "q": "site:nginx.org proxy_buffers proxy_buffer_size proxy_busy_buffers_size",
+      "tags": [
+        "nginx-config",
+        "buffers",
+        "reverse-proxy"
+      ],
+      "must_have": [
+        "proxy_buffers"
+      ],
+      "nice_to_have": [
+        "proxy_buffer_size",
+        "proxy_busy_buffers_size"
+      ]
+    },
+    {
+      "q": "site:nginx.org worker_rlimit_nofile directive",
+      "tags": [
+        "nginx-config",
+        "limits",
+        "performance-tuning"
+      ],
+      "must_have": [
+        "worker_rlimit_nofile"
+      ],
+      "nice_to_have": [
+        "open files",
+        "limits"
+      ]
+    },
+    {
+      "q": "site:nginx.org proxy_read_timeout proxy_connect_timeout proxy_send_timeout",
+      "tags": [
+        "nginx-config",
+        "timeouts",
+        "reverse-proxy"
+      ],
+      "must_have": [
+        "proxy_read_timeout",
+        "proxy_connect_timeout"
+      ],
+      "nice_to_have": [
+        "proxy_send_timeout",
+        "timeouts"
+      ]
+    },
+    {
+      "q": "site:nginx.org server_tokens directive http headers",
+      "tags": [
+        "nginx-config",
+        "security",
+        "http"
+      ],
+      "must_have": [
+        "server_tokens"
+      ],
+      "nice_to_have": [
+        "headers",
+        "off"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_stub_status_module status monitoring",
+      "tags": [
+        "observability",
+        "nginx-config",
+        "monitoring"
+      ],
+      "must_have": [
+        "stub_status"
+      ],
+      "nice_to_have": [
+        "status",
+        "monitoring"
+      ]
+    },
+    {
+      "q": "site:github.com nginxinc/nginx-prometheus-exporter documentation",
+      "tags": [
+        "observability",
+        "metrics",
+        "prometheus"
+      ],
+      "must_have": [
+        "nginxinc",
+        "prometheus",
+        "exporter"
+      ],
+      "nice_to_have": [
+        "metrics",
+        "Docker"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose file reference ulimits nofile",
+      "tags": [
+        "docker",
+        "compose",
+        "limits"
+      ],
+      "must_have": [
+        "ulimits"
+      ],
+      "nice_to_have": [
+        "nofile",
+        "compose file"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose file reference sysctls",
+      "tags": [
+        "docker",
+        "compose",
+        "sysctl"
+      ],
+      "must_have": [
+        "sysctls"
+      ],
+      "nice_to_have": [
+        "somaxconn",
+        "tcp_fastopen"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com/config/containers/logging/configure/ json-file logging driver max-size max-file",
+      "tags": [
+        "docker",
+        "logging",
+        "observability"
+      ],
+      "must_have": [
+        "json-file"
+      ],
+      "nice_to_have": [
+        "max-size",
+        "max-file"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com/engine/install/ubuntu install Docker Engine and Compose plugin Ubuntu 22.04",
+      "tags": [
+        "docker",
+        "ubuntu",
+        "installation"
+      ],
+      "must_have": [
+        "Ubuntu",
+        "compose-plugin"
+      ],
+      "nice_to_have": [
+        "22.04",
+        "apt"
+      ]
+    },
+    {
+      "q": "site:kernel.org ip-sysctl.rst net.core.somaxconn net.ipv4.tcp_max_syn_backlog net.core.netdev_max_backlog tcp_fastopen",
+      "tags": [
+        "kernel-sysctl",
+        "networking",
+        "linux"
+      ],
+      "must_have": [
+        "somaxconn",
+        "tcp_max_syn_backlog"
+      ],
+      "nice_to_have": [
+        "netdev_max_backlog",
+        "tcp_fastopen"
+      ]
+    },
+    {
+      "q": "site:man7.org tcp(7) tcp_fastopen SYN backlog",
+      "tags": [
+        "kernel-sysctl",
+        "linux",
+        "networking"
+      ],
+      "must_have": [
+        "tcp_fastopen"
+      ],
+      "nice_to_have": [
+        "SYN",
+        "backlog"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com/compose/compose-file/ cpuset cpus CPU limits",
+      "tags": [
+        "docker",
+        "compose",
+        "cpu"
+      ],
+      "must_have": [
+        "cpus"
+      ],
+      "nice_to_have": [
+        "cpuset",
+        "cpu"
+      ]
+    },
+    {
+      "q": "site:nginx.org worker_cpu_affinity directive",
+      "tags": [
+        "nginx-config",
+        "cpu",
+        "performance-tuning"
+      ],
+      "must_have": [
+        "worker_cpu_affinity"
+      ],
+      "nice_to_have": [
+        "affinity",
+        "workers"
+      ]
+    },
+    {
+      "q": "site:learn.microsoft.com wsl .wslconfig memory processors",
+      "tags": [
+        "wsl2",
+        "windows",
+        "resource-limits"
+      ],
+      "must_have": [
+        ".wslconfig"
+      ],
+      "nice_to_have": [
+        "memory",
+        "processors"
+      ]
+    },
+    {
+      "q": "site:nginx.com blog optimizing and tuning nginx for performance",
+      "tags": [
+        "performance-tuning",
+        "best-practices",
+        "nginx-blog"
+      ],
+      "must_have": [
+        "tuning",
+        "performance"
+      ],
+      "nice_to_have": [
+        "epoll",
+        "reuseport"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com/compose/compose-file/ add capabilities cap_add NET_BIND_SERVICE",
+      "tags": [
+        "docker",
+        "compose",
+        "security"
+      ],
+      "must_have": [
+        "cap_add"
+      ],
+      "nice_to_have": [
+        "NET_BIND_SERVICE",
+        "capabilities"
+      ]
+    },
+    {
+      "q": "site:compose-spec.io compose-spec resources ulimits sysctls",
+      "tags": [
+        "compose-spec",
+        "docker",
+        "reference"
+      ],
+      "must_have": [
+        "ulimits",
+        "sysctls"
+      ],
+      "nice_to_have": [
+        "resources",
+        "specification"
+      ]
+    }
+  ]
+}

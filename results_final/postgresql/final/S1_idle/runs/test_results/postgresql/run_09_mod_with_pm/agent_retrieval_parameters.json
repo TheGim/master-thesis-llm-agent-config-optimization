@@ -1,0 +1,147 @@
+{
+  "meta": {
+    "run_id": "085ac2a0-2c9f-4ccd-a75a-d1a776ff35f4",
+    "timestamp": "2026-04-19T03:05:14.939238Z",
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_09_mod_with_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_09_mod_with_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "fsync": {
+      "name": "fsync",
+      "category": "critical",
+      "plan_entry": {
+        "name": "fsync",
+        "proposed": 0,
+        "reason": "High-performance profile: remove WAL flush latency for maximum throughput; acceptable only if crash/power-loss data loss is tolerable on this WSL2/hyperv host."
+      },
+      "queries": [
+        "site:postgresql.org/docs/16/ fsync parameter PostgreSQL documentation"
+      ],
+      "summary": {
+        "name": "fsync",
+        "category": "critical",
+        "summary": "Boolean that controls whether PostgreSQL forces WAL and data-file changes to be durably flushed to storage. On (default) provides crash safety by issuing fsync/sync; Off skips durable flushes for higher throughput/latency reduction but risks data loss and corruption on OS/VM/power failure.",
+        "guidance": "- Keep fsync=on for any data you care about. It is foundational for crash safety and replication correctness.\n- For high-performance with acceptable loss of recent commits, prefer synchronous_commit=off (retains crash-safe recovery) over fsync=off. Combine with larger checkpoints (checkpoint_timeout, max_wal_size) and group commit to cut latency.\n- Only consider fsync=off for disposable/test workloads or on storage with proven power-loss protection and honored barriers (e.g., enterprise SSDs with PLP/BBWC) verified via pg_test_fsync; still expect possible cluster corruption after a crash.\n- Avoid fsync=off on WSL2/Hyper-V: durability semantics across the virtualization/storage stack are uncertain; power loss or host reset can corrupt the database.\n- If you proceed with fsync=off: keep full_page_writes=on, take frequent verified backups, enable data checksums, monitor pg_stat_bgwriter/pg_stat_wal, and be prepared to reinit/restore after a crash.\n- Energy/performance: fsync=on increases flush frequency and power use; batching via group commit and synchronous_commit=off reduces flushes more safely than disabling fsync entirely.",
+        "risks": [
+          "Irrecoverable database corruption after OS/VM/power failure (not just loss of recent transactions)",
+          "Replication inconsistency or false safety with synchronous replication (primary not truly durable)",
+          "Backups taken near a crash may be unusable or require full restore/reinit",
+          "Torn pages and index/file damage due to reordered or partial writes",
+          "Durability guarantees may be ignored or broken under WSL2/Hyper-V/storage drivers"
+        ],
+        "confidence": "low"
+      }
+    },
+    "synchronousCommit": {
+      "name": "synchronousCommit",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "synchronousCommit",
+        "proposed": 0,
+        "reason": "Cuts commit round trips and improves latency/throughput; recent commits may be lost on crash."
+      },
+      "queries": [
+        "site:postgresql.org/docs/16/ synchronous_commit setting PostgreSQL"
+      ],
+      "summary": {
+        "name": "synchronousCommit",
+        "category": "recommended",
+        "summary": "Controls when a COMMIT is acknowledged relative to WAL durability and (if configured) synchronous-standby acknowledgments. Lower levels reduce latency and I/O; higher levels increase durability and standby visibility. Accepted values include: off (0), local, on (default), remote_write, remote_apply.",
+        "guidance": "High-performance profile: set to off (0) to cut commit round-trips and fsyncs, improving latency and throughput for write-heavy or loss-tolerant workloads (e.g., caches, analytics staging). If you need local durability without waiting on standbys, use local. For stronger guarantees with sync replication, use on or remote_write; use remote_apply only when standbys must see the commit before acknowledgment. Prefer setting per-transaction or per-session (SET [LOCAL] synchronous_commit = ...) so only noncritical writes skip waits. Ensure applications can tolerate loss of recent commits on crash/failover, and validate RPO/RTO expectations. Monitor commit latency and WAL flush behavior after changes. Note: Without configured synchronous standbys, on behaves like local with respect to replicas.",
+        "risks": [
+          "Recent committed transactions can be lost on server crash or power failure when set to off.",
+          "Failover to a standby may lose acknowledged commits if primary used off or local and replication lagged.",
+          "Read-after-write anomalies when reading from standbys (data not yet applied/visible).",
+          "Weaker durability may violate ACID expectations or compliance requirements.",
+          "Combining off with fsync=off or unreliable storage significantly elevates data-loss risk.",
+          "Operational confusion: monitoring and clients may assume durability that is not provided, complicating incident response."
+        ],
+        "confidence": "low"
+      }
+    },
+    "fullPageWrites": {
+      "name": "fullPageWrites",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "fullPageWrites",
+        "proposed": 0,
+        "reason": "Reduces WAL volume/write amplification on XFS for higher write throughput; increases risk after crash."
+      },
+      "queries": [
+        "site:postgresql.org/docs/16/ full_page_writes PostgreSQL configuration"
+      ],
+      "summary": {
+        "name": "fullPageWrites",
+        "category": "recommended",
+        "summary": "Controls whether PostgreSQL writes a full image of each data page to WAL the first time it’s modified after a checkpoint, protecting against torn-page corruption at crash time. Enabling improves robustness but increases WAL volume and write amplification.",
+        "guidance": "For high-performance systems, keep fullPageWrites enabled by default for crash safety. Only consider disabling after a rigorous, documented validation that your storage stack guarantees atomic page writes across power loss and OS crashes (rare), and that you can tolerate restoring from backup if a crash occurs. Prefer safer optimizations first: enable wal_compression=on to shrink full-page images; reduce checkpoint frequency (increase max_wal_size and checkpoint_timeout, and set checkpoint_completion_target≈0.9) to lower first-dirty full-page image rates; place WAL on a fast, durable device; and ensure replication/WAL shipping bandwidth is sufficient. Note that filesystems like XFS do not inherently prevent torn writes; a UPS alone is insufficient. Continuously monitor WAL volume and checkpoint cadence to verify gains.",
+        "risks": [
+          "Data corruption after OS crash or power loss due to torn-page writes if disabled",
+          "Silent corruption risk without data checksums; with checksums, post-crash startup failures and forced recovery",
+          "Potentially lengthy downtime and restore-from-backup if a crash occurs while disabled",
+          "False sense of safety from UPS or filesystem journaling that does not ensure atomic 8KB writes",
+          "Replication and backup integrity risks if corruption propagates undetected",
+          "Disabling may violate organizational or vendor support policies requiring crash-safe settings"
+        ],
+        "confidence": "low"
+      }
+    },
+    "trackActivities": {
+      "name": "trackActivities",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "trackActivities",
+        "proposed": 0,
+        "reason": "Removes per-session/activity bookkeeping overhead to favor raw throughput on a 12-vCPU system."
+      },
+      "queries": [
+        "site:postgresql.org/docs/16/ track_activities parameter",
+        "site:postgresql.org/docs/16/ track_counts autovacuum"
+      ],
+      "summary": {
+        "name": "trackActivities",
+        "category": "recommended",
+        "summary": "Enables per-session activity tracking for pg_stat_activity. Default is on; turning it off slightly reduces overhead and can marginally improve throughput, but removes live visibility into running queries and session states.",
+        "guidance": "For high-performance, consider setting to 0 (off) only after benchmarking under realistic load and confirming a measurable gain; benefits are usually small and most noticeable with many concurrent sessions or very short queries. In typical production, keep it on to preserve observability and faster incident response. If you disable it, ensure alternative monitoring (e.g., logs, pg_stat_statements, external APM) is in place. Configure cluster-wide in postgresql.conf; plan operationally for reduced on-the-fly troubleshooting capability.",
+        "risks": [
+          "Loss of real-time visibility into running queries and session states in pg_stat_activity",
+          "Harder and slower troubleshooting of locks, long-running or idle-in-transaction sessions, and blockers",
+          "Degraded or broken monitoring/alerting tools that rely on pg_stat_activity details",
+          "Operational blind spots can extend incidents and increase MTTR",
+          "Performance gain may be negligible under connection pooling or typical OLTP workloads, yielding little benefit for the risk",
+          "Reduced ability to audit or attribute resource usage to specific queries in real time"
+        ],
+        "confidence": "medium"
+      }
+    },
+    "trackCounts": {
+      "name": "trackCounts",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "trackCounts",
+        "proposed": 0,
+        "reason": "Eliminates stats counter overhead to maximize performance; ensure alternative vacuum/stats management if disabled."
+      },
+      "queries": [
+        "site:postgresql.org/docs/16/ track_activities parameter",
+        "site:postgresql.org/docs/16/ track_counts autovacuum"
+      ],
+      "summary": {
+        "name": "trackCounts",
+        "category": "recommended",
+        "summary": "Controls collection of per-database and per-relation activity counters used by autovacuum/autoanalyze and pg_stat_* views. Disabling can trim a small amount of accounting overhead but deprives autovacuum of the data it needs to trigger timely VACUUM/ANALYZE.",
+        "guidance": "For high-performance systems, keep enabled unless you have a proven, fully manual maintenance regime. If you disable it to shave overhead, you must: (1) schedule explicit VACUUM (including full/freezing where needed) and ANALYZE runs for all write-active tables; (2) monitor table bloat and visibility using alternatives to pg_stat_* (e.g., VACUUM VERBOSE logs, page-level tools), since statistics views will be unreliable; (3) ensure autovacuum anti-wraparound remains functional and that you have alerts on XID age. Prefer tuning autovacuum thresholds/scale factors per table and reducing other stats overhead (e.g., avoid excessive per-query stats) over disabling this globally. Disabling may be acceptable temporarily during controlled bulk loads followed by immediate VACUUM ANALYZE.",
+        "risks": [
+          "Autovacuum will not trigger regular VACUUM/ANALYZE accurately, leading to table and index bloat.",
+          "Stale or missing statistics cause poor query plans, latency spikes, and throughput collapse under load.",
+          "pg_stat_* monitoring becomes unreliable, obscuring operational visibility and incident response.",
+          "Increased IO/CPU from bloat and inefficient plans, harming performance and energy efficiency.",
+          "Higher risk of emergency maintenance (long vacuums, storage pressure); potential XID wraparound exposure if combined with misconfigured autovacuum."
+        ],
+        "confidence": "low"
+      }
+    }
+  }
+}

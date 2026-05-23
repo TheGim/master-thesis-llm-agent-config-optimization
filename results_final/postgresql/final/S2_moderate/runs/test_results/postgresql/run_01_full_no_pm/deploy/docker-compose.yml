@@ -1,0 +1,22 @@
+version: "3.8"
+
+services:
+  postgresql:
+    image: postgres:15
+    container_name: postgresql
+    restart: unless-stopped
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf
+    environment:
+      POSTGRES_PASSWORD: "s3cureP0stgres!2026"
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./data:/var/lib/postgresql/data
+      - ./logs/postgresql:/var/log/postgresql
+    sysctls:
+      net.core.somaxconn: "4096"
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144

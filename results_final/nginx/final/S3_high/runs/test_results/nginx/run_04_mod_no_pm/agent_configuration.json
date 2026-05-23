@@ -1,0 +1,280 @@
+{
+  "meta": {
+    "run_id": "f33a02cf-12b0-48c9-ad02-6f53bbbcb3d4",
+    "timestamp": "2026-04-24T02:12:50.534855Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "nginx is a long-running service; Docker is available; compose aligns with the high-performance goal and avoids system package conflicts. Ports 80/443 are already in use, so remap or free them.",
+    "tool_type": "service"
+  },
+  "parameters": [
+    {
+      "name": "cpu.workers",
+      "category": "critical",
+      "value": 6,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_processes 6;"
+    },
+    {
+      "name": "cpu.affinity",
+      "category": "critical",
+      "value": "auto",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_cpu_affinity auto;"
+    },
+    {
+      "name": "events.worker_connections",
+      "category": "critical",
+      "value": 16384,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_connections 16384;"
+    },
+    {
+      "name": "limits.nofile",
+      "category": "critical",
+      "value": 131072,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_rlimit_nofile 131072;"
+    },
+    {
+      "name": "limits.nofile",
+      "category": "critical",
+      "value": "262144:262144",
+      "location": "docker-compose.yml (service.nginx.ulimits)",
+      "format": "ulimits:\n  nofile:\n    soft: 262144\n    hard: 262144"
+    },
+    {
+      "name": "sysctl.net.core.somaxconn",
+      "category": "critical",
+      "value": 65535,
+      "location": "docker-compose.yml (service.nginx.sysctls)",
+      "format": "sysctls:\n  net.core.somaxconn: \"65535\""
+    },
+    {
+      "name": "sysctl.net.ipv4.tcp_max_syn_backlog",
+      "category": "critical",
+      "value": 32768,
+      "location": "docker-compose.yml (service.nginx.sysctls)",
+      "format": "sysctls:\n  net.ipv4.tcp_max_syn_backlog: \"32768\""
+    },
+    {
+      "name": "network.reuseport",
+      "category": "critical",
+      "value": true,
+      "location": "/etc/nginx/conf.d/default.conf (server {})",
+      "format": "listen 8081 reuseport;"
+    },
+    {
+      "name": "network.backlog",
+      "category": "critical",
+      "value": 16384,
+      "location": "/etc/nginx/conf.d/default.conf (server {})",
+      "format": "listen 8081 backlog=16384;"
+    },
+    {
+      "name": "network.keepalive",
+      "category": "critical",
+      "value": 60,
+      "location": "/etc/nginx/nginx.conf (http {})",
+      "format": "keepalive_timeout 60s;"
+    },
+    {
+      "name": "network.ports",
+      "category": "critical",
+      "value": [
+        8081,
+        8443
+      ],
+      "location": "/etc/nginx/conf.d/default.conf (server {})",
+      "format": "server {\n  listen 8081 reuseport backlog=16384 deferred fastopen=16384;\n}\nserver {\n  listen 8443 ssl http2 reuseport backlog=16384 deferred fastopen=16384;\n}"
+    },
+    {
+      "name": "network.ports",
+      "category": "critical",
+      "value": [
+        "8081:8081",
+        "8443:8443"
+      ],
+      "location": "docker-compose.yml (service.nginx.ports)",
+      "format": "ports:\n  - \"8081:8081\"\n  - \"8443:8443\""
+    },
+    {
+      "name": "memory.cache_mb",
+      "category": "recommended",
+      "value": 1024,
+      "location": "/etc/nginx/conf.d/cache.conf",
+      "format": "proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=20g inactive=60m use_temp_path=off;"
+    },
+    {
+      "name": "memory.limits",
+      "category": "recommended",
+      "value": "2g",
+      "location": "docker-compose.yml (service.nginx.mem_limit)",
+      "format": "mem_limit: 2g"
+    },
+    {
+      "name": "http.sendfile",
+      "category": "recommended",
+      "value": true,
+      "location": "/etc/nginx/nginx.conf (http {})",
+      "format": "sendfile on;"
+    },
+    {
+      "name": "http.aio",
+      "category": "recommended",
+      "value": "off",
+      "location": "/etc/nginx/nginx.conf (http {})",
+      "format": "aio off;"
+    },
+    {
+      "name": "storage.fs",
+      "category": "recommended",
+      "value": "ext4",
+      "location": "/etc/fstab (host volume for /var/log/nginx and /var/cache/nginx)",
+      "format": "UUID=<your-volume-uuid> /var/log/nginx ext4 defaults,noatime,nodiratime,commit=60 0 2\nUUID=<your-volume-uuid> /var/cache/nginx ext4 defaults,noatime,nodiratime,commit=60 0 2"
+    },
+    {
+      "name": "storage.mount_opts",
+      "category": "recommended",
+      "value": [
+        "noatime",
+        "nodiratime",
+        "commit=60"
+      ],
+      "location": "/etc/fstab (host volume for /var/log/nginx and /var/cache/nginx)",
+      "format": "defaults,noatime,nodiratime,commit=60"
+    },
+    {
+      "name": "storage.logs_path",
+      "category": "recommended",
+      "value": "/var/log/nginx",
+      "location": "/etc/nginx/nginx.conf (http {})",
+      "format": "error_log  /var/log/nginx/error.log warn;\naccess_log /var/log/nginx/access.log main;"
+    },
+    {
+      "name": "http.keepalive_requests",
+      "category": "recommended",
+      "value": 100,
+      "location": "/etc/nginx/nginx.conf (http {})",
+      "format": "keepalive_requests 100;"
+    },
+    {
+      "name": "sysctl.net.core.netdev_max_backlog",
+      "category": "critical",
+      "value": 65536,
+      "location": "docker-compose.yml (service.nginx.sysctls)",
+      "format": "sysctls:\n  net.core.netdev_max_backlog: \"65536\""
+    },
+    {
+      "name": "sysctl.net.ipv4.ip_local_port_range",
+      "category": "critical",
+      "value": "10240 65535",
+      "location": "docker-compose.yml (service.nginx.sysctls)",
+      "format": "sysctls:\n  net.ipv4.ip_local_port_range: \"10240 65535\""
+    },
+    {
+      "name": "network.tcp_fastopen",
+      "category": "critical",
+      "value": true,
+      "location": "/etc/nginx/conf.d/default.conf (server {})",
+      "format": "listen 8081 fastopen=16384;\nlisten 8443 fastopen=16384;"
+    },
+    {
+      "name": "sysctl.net.ipv4.tcp_fastopen",
+      "category": "critical",
+      "value": 3,
+      "location": "docker-compose.yml (service.nginx.sysctls)",
+      "format": "sysctls:\n  net.ipv4.tcp_fastopen: \"3\""
+    },
+    {
+      "name": "network.tcp_nodelay",
+      "category": "recommended",
+      "value": true,
+      "location": "/etc/nginx/nginx.conf (http {})",
+      "format": "tcp_nodelay on;"
+    },
+    {
+      "name": "http.gzip",
+      "category": "recommended",
+      "value": false,
+      "location": "/etc/nginx/nginx.conf (http {})",
+      "format": "gzip False;"
+    },
+    {
+      "name": "http.directio",
+      "category": "recommended",
+      "value": "4m",
+      "location": "/etc/nginx/nginx.conf (http {})",
+      "format": "directio 4m;"
+    },
+    {
+      "name": "ssl.session_cache",
+      "category": "recommended",
+      "value": "none",
+      "location": "/etc/nginx/nginx.conf (http {})",
+      "format": "ssl_session_cache none;"
+    },
+    {
+      "name": "ssl.session_timeout",
+      "category": "recommended",
+      "value": "5m",
+      "location": "/etc/nginx/nginx.conf (http {})",
+      "format": "ssl_session_timeout 5m;"
+    },
+    {
+      "name": "ssl.buffer_size",
+      "category": "recommended",
+      "value": "16k",
+      "location": "/etc/nginx/nginx.conf (http {})",
+      "format": "ssl_buffer_size 16k;"
+    }
+  ],
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_04_mod_no_pm/deploy/docker-compose.yml",
+      "content": "version: \"2.4\"\nservices:\n  nginx:\n    image: nginx:stable\n    container_name: nginx\n    restart: unless-stopped\n    ports:\n      - \"8081:8081\"\n      - \"8443:8443\"\n    ulimits:\n      nofile:\n        soft: 262144\n        hard: 262144\n    mem_limit: 2g\n    sysctls:\n      net.core.somaxconn: \"65535\"\n      net.ipv4.tcp_max_syn_backlog: \"32768\"\n      net.core.netdev_max_backlog: \"65536\"\n      net.ipv4.ip_local_port_range: \"10240 65535\"\n      net.ipv4.tcp_fastopen: \"3\"\n    environment:\n      NGINX_ENTRYPOINT_QUIET_LOGS: \"1\"\n    volumes:\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n      - ./conf.d:/etc/nginx/conf.d:ro\n      - ./docker-entrypoint.d:/docker-entrypoint.d:ro\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_04_mod_no_pm/deploy/nginx.conf",
+      "content": "user  nginx;\nworker_processes  6;  # Critical: auto-scale workers\n\n# Critical: pin workers to CPU cores for cache locality\nworker_cpu_affinity auto;\n\n# Critical: raise file descriptor limits inside worker\nworker_rlimit_nofile 131072;\n\n# Recommended: write errors under /var/log/nginx with warn level\nerror_log  /var/log/nginx/error.log warn;\npid        /run/nginx.pid;\n\n\nevents {\n    # Critical: scalable event method and high concurrency\n    use epoll;\n    worker_connections 16384;\n    multi_accept on;\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    # Default log format retained (required by base image structure)\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n\n    # Recommended: buffered access log to reduce IO\n    access_log  off;\n\n    # Critical/Recommended performance knobs\n    sendfile on;                # Critical\n    tcp_nopush on;              # Recommended\n    tcp_nodelay on;             # Recommended\n    keepalive_timeout 60s;      # Critical\n    keepalive_requests 100;   # Recommended\n    aio off;                # Critical\n\n    # Open file cache tuning (Recommended)\n    open_file_cache max=200000 inactive=60s;\n    open_file_cache_valid 30s;\n    open_file_cache_min_uses 2;\n    open_file_cache_errors on;\n\n    # Gzip tuning (Recommended)\n    gzip False;\n    gzip_comp_level 4;\n    gzip_min_length 1k;\n    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript;\n\n    # Buffering and limits (Recommended)\n    client_body_buffer_size 128k;\n    large_client_header_buffers 8 16k;\n    client_max_body_size 64m;\n    reset_timedout_connection on;\n\n    # SSL and HTTP/2 tuning (Recommended)\n    ssl_session_cache none;\n    ssl_session_timeout 5m;\n    ssl_prefer_server_ciphers off;\n    ssl_buffer_size 16k;\n    http2_max_concurrent_streams 128;\n\n    # Proxy cache path (Recommended)\n    proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=CACHE:256m max_size=1024m inactive=10m use_temp_path=off;\n    proxy_cache_lock on;\n    proxy_http_version 1.1;\n\n    # Keep default include to load our conf.d files\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_04_mod_no_pm/deploy/conf.d/default.conf",
+      "content": "# HTTP server for benchmark endpoint on port 8081\nserver {\n    # Combine required socket options: reuseport, backlog, deferred accept, and TCP Fast Open\n    listen 8081 reuseport backlog=16384 deferred fastopen=16384;  # network.ports + reuseport/backlog/tcp_fastopen\n    server_name localhost;\n\n    location / {\n        # Serve static content directly from the image's default web root\n        root /usr/share/nginx/html;  # returns 200 on \"/\"\n        index index.html index.htm;\n    }\n}\n\n# HTTPS server on port 8443 with HTTP/2\nserver {\n    listen 8443 ssl http2 reuseport backlog=16384 deferred fastopen=16384;  # network.ports + reuseport/backlog/tcp_fastopen\n    server_name localhost;\n\n    # Self-signed cert/key are generated at container start by docker-entrypoint.d script\n    ssl_certificate     /etc/nginx/ssl/selfsigned.crt;\n    ssl_certificate_key /etc/nginx/ssl/selfsigned.key;\n    ssl_protocols       TLSv1.2 TLSv1.3;\n    ssl_ciphers         HIGH:!aNULL:!MD5;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n    }\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_04_mod_no_pm/deploy/conf.d/cache.conf",
+      "content": "proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=20g inactive=60m use_temp_path=off;  # memory.cache_mb\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_04_mod_no_pm/deploy/docker-entrypoint.d/10-generate-self-signed-cert.sh",
+      "content": "#!/bin/sh\nset -e\n\nSSL_DIR=/etc/nginx/ssl\nCRT=\"$SSL_DIR/selfsigned.crt\"\nKEY=\"$SSL_DIR/selfsigned.key\"\n\nif [ ! -f \"$CRT\" ] || [ ! -f \"$KEY\" ]; then\n  mkdir -p \"$SSL_DIR\"\n  # Generate a self-signed RSA 2048-bit certificate for localhost, valid for ~10 years\n  openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \\\n    -subj \"/C=US/ST=Local/L=Local/O=Local/CN=localhost\" \\\n    -keyout \"$KEY\" -out \"$CRT\"\n  chmod 600 \"$KEY\"\nfi\n",
+      "mode": "0755",
+      "owner": "root:root",
+      "backup": true
+    }
+  ],
+  "steps": [],
+  "validation": {},
+  "rollback": {},
+  "_validation_errors": [
+    "nginx validation is missing a required HTTP 200 health check for the benchmark endpoint."
+  ]
+}

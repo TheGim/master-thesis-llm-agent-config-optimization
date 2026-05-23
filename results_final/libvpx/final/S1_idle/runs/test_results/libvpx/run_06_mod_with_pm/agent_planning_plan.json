@@ -1,0 +1,145 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-20T22:39:52.593663Z",
+    "source_run_id": "2c4be236-cd6e-4b43-b4e8-6f21193969d4"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx is a codec library/CLI encoder-decoder (not a daemon), and native installation provides best SIMD (SSE/AVX/AVX2) performance without container overhead.",
+    "prerequisites": [
+      "vpx-tools",
+      "libvpx7",
+      "libvpx-dev",
+      "build-essential",
+      "nasm",
+      "pkg-config",
+      "git"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable best-quality mode to favor maximum encoding speed."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "threads",
+        "proposed": 12,
+        "reason": "Use all available logical CPUs (12) to maximize parallelism for high-performance."
+      },
+      {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable column tiling to increase parallelism across tiles for faster encoding."
+      },
+      {
+        "name": "rowTiling",
+        "proposed": 1,
+        "reason": "Enable row-based multi-threading to further improve encode throughput."
+      },
+      {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Disable ARNR filtering to reduce computation and improve speed."
+      },
+      {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Eliminate extra ARNR frames to minimize processing overhead."
+      },
+      {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Avoid dynamic resizing to remove additional processing cost."
+      },
+      {
+        "name": "constantBitrate",
+        "proposed": 0,
+        "reason": "Prefer VBR for simpler rate control and better throughput when strict CBR is not required."
+      },
+      {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "Use single-pass encoding to minimize total encode time."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "libvpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.jsonl",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv (WSL2)",
+    "containers": [],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Exact libvpx version installed (libvpx7) and whether vpxenc/vpxdec (vpx-tools) are present",
+    "Target codec (VP8 vs VP9), resolutions, frame rates, and latency constraints",
+    "Acceptance of single-pass VBR versus need for strict CBR or 2-pass quality targets",
+    "Whether building libvpx from source with -O3 -march=native is acceptable",
+    "Whether WSL2 is acceptable for the 'bare-metal' performance goal or if native Linux is required",
+    "Planned integration path (direct vpxenc vs FFmpeg libvpx-vp9) and CLI option mapping",
+    "Location of media I/O (Linux filesystem vs /mnt/*) and required throughput",
+    "Tolerance for quality impacts from disabling ARNR and enabling tiles/row-mt",
+    "Need for high bit depth (10-bit VP9) or HDR support",
+    "Any licensing/compliance constraints affecting encoder configuration"
+  ],
+  "risks": [
+    "WSL2 hypervisor layer can introduce scheduling jitter and slightly lower peak throughput versus true bare metal",
+    "Ubuntu libvpx7 may be compiled with generic -O2, underperforming a source build tuned for the CPU",
+    "Discovery shows package present but shared library binary not detected; potential runtime link failures",
+    "High thread count with row-mt and tiling can reduce efficiency or quality for smaller resolutions",
+    "Disabling ARNR and using single-pass VBR can increase artifacts at low bitrates and miss quality targets",
+    "If CBR becomes a requirement, single-pass VBR settings will not meet rate constraints without rework",
+    "Using /mnt/* paths on WSL2 is slow and can bottleneck encode I/O",
+    "Sustained AVX2 loads may cause thermal throttling and reduced sustained clocks",
+    "row-mt and some flags require sufficiently recent libvpx; older versions may ignore or mishandle them",
+    "Accidental use inside a Docker container could mask CPU features or impose cgroup limits",
+    "Unknown services on ports 80/443/8080 may consume resources and skew performance measurements",
+    "12-way threading on a 6-core CPU may reduce per-core turbo, lowering per-thread performance"
+  ],
+  "next_steps": [
+    "Install prerequisites: apt-get update && apt-get install -y vpx-tools libvpx7 libvpx-dev build-essential nasm pkg-config git",
+    "Verify library presence: dpkg -l libvpx7 && ldconfig -p | grep libvpx && ls -l /usr/lib/x86_64-linux-gnu/libvpx.so.7",
+    "Check version/capabilities: vpxenc --version and vpxenc --help | grep -E 'row-mt|tile-columns|tile-rows'",
+    "Run a baseline encode with proposed settings on representative content; record fps, CPU %, and output quality",
+    "Experiment with tile-columns=2..4 and --row-mt=1, adjusting --threads (up to 12) to find best scaling",
+    "Validate bitrate/quality needs: compare single-pass VBR vs CBR and 2-pass on target content",
+    "If speed is insufficient, build libvpx from source with -O3 -march=native --as=nasm --enable-runtime-cpu-detect (and --enable-vp9-highbitdepth if needed); benchmark against distro package",
+    "Ensure media I/O occurs on the WSL2 Linux filesystem (not /mnt/*); measure disk throughput to rule out I/O bottlenecks",
+    "Optimize host power/thermal: set Windows High performance power plan, confirm 12 vCPUs for WSL2, and monitor for throttling; reduce threads if throttling observed",
+    "Decide on toolchain: direct vpxenc vs FFmpeg (libvpx-vp9), and document exact CLI mappings for the chosen workflow",
+    "Lock versions (apt pin or source tag), and add scripts/CI to reproduce the environment and encoder settings",
+    "Reassess open ports/services and terminate unneeded workloads during benchmarking to avoid contention"
+  ]
+}

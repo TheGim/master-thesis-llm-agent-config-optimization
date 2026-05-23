@@ -1,0 +1,165 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T11:12:44.069439Z",
+    "source_run_id": "817abae0-d93e-47f3-800d-e886dd86c819"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx (vpxenc/vpxdec) is an on-demand CLI encoder/decoder, not a daemon; bare-metal yields best performance without container overhead.",
+    "prerequisites": [
+      "apt",
+      "vpx-tools",
+      "libvpx7",
+      "libvpx-dev (optional, for pkg-config/builds)"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "--codec",
+        "proposed": "vp9",
+        "reason": "Enables VP9 encoder features (row-mt, tiles) for better parallelism and speed."
+      },
+      {
+        "name": "--threads",
+        "proposed": 12,
+        "reason": "Matches the 12 logical CPUs to maximize parallel work."
+      },
+      {
+        "name": "--row-mt",
+        "proposed": 1,
+        "reason": "Enables row-based multi-threading to better utilize many threads."
+      },
+      {
+        "name": "--tile-columns",
+        "proposed": 4,
+        "reason": "Creates 16 tile columns (2^4) to keep threads busy and increase throughput."
+      },
+      {
+        "name": "--cpu-used",
+        "proposed": 5,
+        "reason": "Fastest commonly supported speed setting in 'good' mode; big speed gain vs lower values."
+      },
+      {
+        "name": "--deadline",
+        "proposed": "good",
+        "reason": "Selects 'good' (speed-focused) mode suitable for high-throughput encoding."
+      },
+      {
+        "name": "--passes",
+        "proposed": 1,
+        "reason": "Single-pass encoding for maximum speed."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "--tile-rows",
+        "proposed": 0,
+        "reason": "Avoid extra tile-row overhead; rely on row-mt for intra-tile parallelism."
+      },
+      {
+        "name": "--auto-alt-ref",
+        "proposed": 0,
+        "reason": "Disables alt-ref frames to reduce lookahead and speed up encoding."
+      },
+      {
+        "name": "--lag-in-frames",
+        "proposed": 0,
+        "reason": "Eliminates lookahead to minimize latency and CPU work."
+      },
+      {
+        "name": "--aq-mode",
+        "proposed": 0,
+        "reason": "Disables adaptive quantization for a small additional speed boost."
+      },
+      {
+        "name": "--kf-max-dist",
+        "proposed": 240,
+        "reason": "Reduces frequency of expensive keyframes, improving average throughput."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "libvpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.jsonl",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv (WSL2)",
+    "containers": [],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Is WSL2 acceptable for the 'bare-metal' performance goal, or is native Linux required?",
+    "Exact libvpx/vpxenc version and build options (row-mt, AVX2) present in the installed binaries.",
+    "Target content characteristics: resolutions, frame rates, bitrate/quality targets, and acceptable quality trade-offs.",
+    "Required rate control mode (cq/vbr/cbr) and whether 2-pass is acceptable if quality/bitrate stability is important.",
+    "Whether multiple concurrent encodes will run and desired per-job vs aggregate throughput targets.",
+    "Storage layout for inputs/outputs (WSL ext4 rootfs vs /mnt/c or network paths) and required I/O throughput.",
+    "Acceptable latency and whether any lookahead (alt-ref, lag-in-frames) can be enabled without violating constraints.",
+    "Acceptable max keyframe interval (kf-max-dist=240) for seeking/compatibility with the delivery pipeline.",
+    "Tolerance for quality loss from disabling AQ and alt-ref at --cpu-used=5.",
+    "Thermal and power settings on the Windows host (e.g., High Performance plan) and cooling adequacy under sustained load.",
+    "Whether pkg-config/libvpx-dev is needed for any downstream builds or integration (pkg-config currently not detecting vpx).",
+    "Filesystem free space and throughput targets for the workload (especially for 4K or long-duration sources).",
+    "Background services occupying ports 80/443/8080 and whether they are expected/approved on this host.",
+    "FPS/throughput targets per resolution to validate success criteria for 'high-performance'."
+  ],
+  "risks": [
+    "WSL2 is not true bare-metal; thread scheduling and especially cross-filesystem I/O (/mnt/c) can significantly reduce throughput.",
+    "Current system load is already high (stress-ng consuming CPUs), causing contention and unpredictable encode performance.",
+    "Proposed speed-centric flags (--cpu-used=5, --aq-mode=0, --auto-alt-ref=0, --lag-in-frames=0) can substantially degrade quality or inflate bitrate.",
+    "tile-columns=4 (16 columns) may add overhead and hurt compression on 1080p or smaller content; oversharding can reduce efficiency.",
+    "threads=12 on a 6C/12T CPU may see diminishing returns on hyper-threads and increase thermal throttling under sustained load.",
+    "Single-pass with no lookahead can produce unstable rate control and quality fluctuations, risky for CBR or strict bitrate caps.",
+    "pkg-config does not detect vpx (likely libvpx-dev missing), which risks downstream build failures and complicates automation.",
+    "Ubuntu repo libvpx may lag behind latest upstream performance optimizations; missed intrinsics or bug fixes can cost throughput.",
+    "WSL swap usage and memory reclaim can cause sudden slowdowns during long encodes if memory pressure increases.",
+    "Unknown services listening on 80/443/8080 may contend for resources or pose security/compliance issues on a shared host.",
+    "Placing inputs/outputs on Windows-mounted paths (/mnt/c/...) risks large I/O bottlenecks versus WSL ext4 filesystem.",
+    "If libvpx is not built with AVX2 and row-mt enabled, actual performance will be far below expectations.",
+    "Aggressive keyframe interval (240) may impair seeking or interop in certain playback/distribution environments.",
+    "Row-mt combined with many tiles on small frames can increase synchronization overhead and reduce net FPS."
+  ],
+  "next_steps": [
+    "Verify toolchain: run 'vpxenc --version' and 'vpxenc --help | grep -E \"row-mt|tile|cpu-used\"' to confirm feature availability and defaults.",
+    "Confirm package state: 'dpkg -l | grep -E \"libvpx|vpx\"'; if builds/integration are needed, 'sudo apt-get update && sudo apt-get install -y pkg-config libvpx-dev'.",
+    "Ensure inputs/outputs reside on WSL ext4 (e.g., under /home) and not /mnt/c; benchmark I/O: 'dd if=/dev/zero of=~/io_test.bin bs=1M count=4096 oflag=direct'.",
+    "Eliminate background contention: stop stress/ng or other CPU hogs before benchmarking; validate with 'mpstat -P ALL 1' and 'top'.",
+    "Set host power profile to High Performance in Windows and ensure adequate cooling; monitor temps/clocks with Windows tools (e.g., HWiNFO).",
+    "Baseline benchmark on target content: '/usr/bin/time -v vpxenc --codec=vp9 --threads=12 --row-mt=1 --tile-columns=4 --tile-rows=0 --cpu-used=5 --deadline=good --passes=1 --auto-alt-ref=0 --lag-in-frames=0 --aq-mode=0 --kf-max-dist=240 --end-usage=cq --cq-level=32 -o out.ivf input.y4m' and record FPS/CPU%.",
+    "Tune by resolution: test tile-columns {3,4} and threads {8,12}; for <=1080p consider tile-columns 2–3; select combo with best FPS/quality.",
+    "Quality/perf trade: test enabling '--auto-alt-ref=1 --lag-in-frames=8 --aq-mode=1' to gauge quality gains vs small speed loss; choose per requirements.",
+    "Validate rate control: if CBR or tight caps required, test '--end-usage=cbr --target-bitrate <kbps> --buf-sz/--buf-initial-sz/--buf-optimal-sz' and consider 2-pass for stability.",
+    "If consistency or bitrate accuracy is important, evaluate 2-pass: pass1 to /dev/null, pass2 to output; compare speed/quality vs 1-pass.",
+    "Pin and isolate if needed: 'taskset -c 0-11 vpxenc ...' or cset/cgroups to minimize context switching with other workloads.",
+    "Audit listeners on 80/443/8080: 'ss -lntp' and remediate any unexpected services to reduce risk and resource contention.",
+    "If performance is insufficient under WSL2, plan a native Linux deployment on the same hardware to quantify the delta and decide on migration.",
+    "Optionally test a newer libvpx build from source with '-O3 -march=native' to assess potential throughput gains vs distro package."
+  ]
+}

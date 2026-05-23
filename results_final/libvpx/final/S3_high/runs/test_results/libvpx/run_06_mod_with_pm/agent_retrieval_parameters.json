@@ -1,0 +1,289 @@
+{
+  "meta": {
+    "run_id": "06e4b8c4-dcaf-490f-adc7-f193c91d1c4a",
+    "timestamp": "2026-04-21T12:53:38.863759Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/libvpx/run_06_mod_with_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/libvpx/run_06_mod_with_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "bestQuality": {
+      "name": "bestQuality",
+      "category": "critical",
+      "plan_entry": {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable the slow 'best' mode; prefer faster presets for high-performance."
+      },
+      "queries": [
+        "vpxenc auto-alt-ref arnr-strength arnr-maxframes VP9 documentation",
+        "vpxenc two-pass one-pass VP9 cpu-used deadline good vs best",
+        "vpxenc threads tile-columns row-mt best practices multicore",
+        "WebM libvpx vpxenc VP9 auto-alt-ref quality impact arnr"
+      ],
+      "summary": {
+        "name": "bestQuality",
+        "category": "critical",
+        "summary": "Toggles libvpx’s slowest quality preset (equivalent to vpxenc --best or --good --cpu-used=0), maximizing compression efficiency/quality at the cost of very high CPU time.",
+        "guidance": "For high-performance/throughput workloads, set bestQuality=0. Prefer the good or real-time presets and tune --cpu-used to positive values to trade a small amount of quality for large speed gains (e.g., VP9: --good with --cpu-used=2–6; VP8: --good with --cpu-used=1–5). Combine with adequate threading and tiles to scale across cores, and keep lookahead (lag-in-frames) moderate. For offline archival where time/energy is not a constraint, you may enable bestQuality=1, but expect dramatically slower encodes. Enabling features like auto-alt-ref and 2-pass modes can help recover quality while maintaining higher performance when bestQuality=0.",
+        "risks": [
+          "When enabled (1): severe throughput reduction and increased latency; pipelines may miss real-time or SLA deadlines.",
+          "When enabled (1): significantly higher CPU and energy consumption, potential thermal throttling on dense servers.",
+          "When enabled (1): reduced system robustness under load due to CPU contention with other services.",
+          "When disabled (0): slightly lower objective quality/compression efficiency; may require higher bitrate to reach the same quality.",
+          "Misalignment with decoder constraints if paired with aggressive lookahead or threading without testing."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "threads": {
+      "name": "threads",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "threads",
+        "proposed": 12,
+        "reason": "Match available logical CPUs (12) to maximize parallel encoding throughput."
+      },
+      "queries": [
+        "libvpx vpxenc documentation tile-columns row-mt threads VP9",
+        "vpxenc --help manpage VP9 options tile-columns row-mt cpu-used",
+        "vpxenc threads tile-columns row-mt best practices multicore"
+      ],
+      "summary": {
+        "name": "threads",
+        "category": "recommended",
+        "summary": "Sets the number of worker threads used by libvpx. More threads can significantly increase encoding throughput when sufficient parallelism exists (e.g., VP9 row-based MT and tile columns), but may slightly reduce coding efficiency and increase CPU/power use.",
+        "guidance": "For high-performance encoding, set threads close to available logical CPUs (e.g., 12), but ensure the encoder exposes enough parallel work: enable row-mt=1 for VP9 and choose tile-columns appropriate to resolution (e.g., at least 1–2 for 1080p, more for 4K). If running multiple concurrent encodes, cap per-process threads to avoid oversubscription. For small resolutions or low-latency real-time, fewer threads may yield better efficiency and stability. In FFmpeg use -threads N; in vpxenc use -t N. Monitor actual CPU utilization; if utilization plateaus below N, increase tile-columns or reduce threads to match effective parallelism.",
+        "risks": [
+          "CPU oversubscription causing context switching, cache thrash, and lower net throughput",
+          "Higher power draw and potential thermal throttling when driving all cores",
+          "Diminishing returns or even slower encodes on low resolutions with too many threads",
+          "Slight loss of coding efficiency due to parallel partitioning interactions",
+          "Increased memory usage and variability in encode determinism across runs"
+        ],
+        "confidence": "medium"
+      }
+    },
+    "columnTiling": {
+      "name": "columnTiling",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable tile columns to unlock multi-threaded frame processing."
+      },
+      "queries": [
+        "VP9 tiling performance tile-columns tile-rows scaling libvpx"
+      ],
+      "summary": {
+        "name": "columnTiling",
+        "category": "recommended",
+        "summary": "Sets the number of VP9 tile columns (log2 scale) to partition each frame, enabling multi-threaded encoding/decoding. More columns improve parallelism and throughput but slightly reduce coding efficiency. Tile columns scale better than tile rows for performance.",
+        "guidance": "For high-performance profiles, enable tile columns (e.g., 1) to unlock multi-threading. Prefer more tile-columns than rows and typically keep tile-rows at 0. Combine with row multi-threading to maximize scaling. Choose the smallest value that saturates available cores for the given resolution (e.g., start at 1 for 1080p, consider 2–3 for 4K on many-core systems). Benchmark speed vs. bitrate/quality impact, as higher column counts reduce compression efficiency. On low resolutions, too many columns can hurt speed due to overhead. If energy efficiency matters, use the minimum number of columns that meets throughput targets to avoid unnecessary memory bandwidth and power draw.",
+        "risks": [
+          "Reduced compression efficiency (higher bitrate or lower quality) due to broken prediction across tile boundaries",
+          "Diminishing returns or even slower encodes at low resolutions from tiling overhead",
+          "Potential visual artifacts along tile boundaries when using aggressive tiling",
+          "Increased memory bandwidth and cache pressure, which can raise power consumption on some systems",
+          "Load imbalance across tiles may cause uneven thread utilization on certain content"
+        ],
+        "confidence": "medium"
+      }
+    },
+    "rowTiling": {
+      "name": "rowTiling",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "rowTiling",
+        "proposed": 0,
+        "reason": "Keep row tiling off; column tiling provides sufficient parallelism with lower overhead."
+      },
+      "queries": [
+        "libvpx vpxenc documentation tile-columns row-mt threads VP9",
+        "VP9 tiling performance tile-columns tile-rows scaling libvpx",
+        "vpxenc --help manpage VP9 options tile-columns row-mt cpu-used",
+        "libvpx VP9 row-mt documentation",
+        "libvpx build from source optimize -O3 -march=native nasm enable vp9 row-mt",
+        "vpxenc threads tile-columns row-mt best practices multicore",
+        "FFmpeg libvpx-vp9 tuning guide realtime CBR cpu-used tile-columns row-mt",
+        "libvpx 1.11 vpxenc VP9 row-mt tile-columns changes"
+      ],
+      "summary": {
+        "name": "rowTiling",
+        "category": "recommended",
+        "summary": "Controls the number of VP9 tile rows (--tile-rows), splitting frames horizontally to enable parallel encode/decode. It can increase throughput but scales worse than tile-columns and typically reduces coding efficiency as rows increase.",
+        "guidance": "For high-performance, keep rowTiling at 0 (default). Prefer increasing tile-columns for parallelism; they scale better and expose more encoder threads. If additional parallelism is absolutely required after maximizing columns and enabling row multi-threading (row-mt), consider a minimal nonzero value (e.g., 1) and ensure rows never exceed columns. Measure speed, quality, and power draw; revert to 0 if gains are marginal or quality/bitrate worsens.",
+        "risks": [
+          "Reduced compression efficiency (lower quality at the same bitrate or higher bitrate at the same quality).",
+          "Additional threading/synchronization overhead with smaller or no speedup compared to tile-columns.",
+          "Higher CPU utilization and power consumption due to extra tiles, lowering perf/watt.",
+          "Setting more rows than columns can underutilize threads and degrade throughput.",
+          "Complexity may destabilize rate control behavior on some content (scene-dependent variability)."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "arnrStrength": {
+      "name": "arnrStrength",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Disable ARNR filtering to reduce CPU cost and increase speed."
+      },
+      "queries": [
+        "vpxenc auto-alt-ref arnr-strength arnr-maxframes VP9 documentation",
+        "WebM libvpx vpxenc VP9 auto-alt-ref quality impact arnr"
+      ],
+      "summary": {
+        "name": "arnrStrength",
+        "category": "recommended",
+        "summary": "Sets the strength (0–6) of the Alt-Ref Noise Reduction temporal filter used when building the alt-ref frame. Higher values increase temporal smoothing (and CPU cost); 0 effectively disables the temporal filter. Effective only when auto-alt-ref is enabled and lookahead (lag-in-frames) is nonzero.",
+        "guidance": "For high-performance encoding, set --arnr-strength=0 to disable temporal filtering and reduce CPU load, latency, and power use while still allowing alt-ref referencing if --auto-alt-ref=1. If you need some temporal denoising at low bitrates, use a small value (1–2) as a compromise. This parameter has impact only when --auto-alt-ref=1 and --lag-in-frames>0; otherwise it is ignored. Consider also reducing --arnr-maxframes or disabling --auto-alt-ref entirely for maximum speed if quality trade-offs are acceptable.",
+        "risks": [
+          "Visible temporal noise/flicker and grain retention on noisy or low-light content when set to 0.",
+          "Lower compression efficiency at a given quality (or lower quality at a fixed bitrate) due to reduced temporal smoothing.",
+          "Quality instability across frames (less temporal coherence) compared to default smoothing, especially at low bitrates.",
+          "If set too high (opposite tuning), risk of over-smoothing/ghosting on motion; requires content-specific tuning."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "arnrMaxFrames": {
+      "name": "arnrMaxFrames",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Eliminate ARNR frames for faster single-pass encoding."
+      },
+      "queries": [
+        "vpxenc auto-alt-ref arnr-strength arnr-maxframes VP9 documentation",
+        "vpxenc VP9 realtime low latency lag-in-frames 0",
+        "WebM libvpx vpxenc VP9 auto-alt-ref quality impact arnr",
+        "libvpx 1.13 vpxenc VP9 realtime parameters cpu-used deadline=rt"
+      ],
+      "summary": {
+        "name": "arnrMaxFrames",
+        "category": "recommended",
+        "summary": "Number of frames (0–25) used by the temporal filter when building the alt-ref (ARNR) frame. Effective only when auto alt-ref is enabled and sufficient lookahead (lag-in-frames) is available. Higher values improve denoising/compression but increase CPU, memory, and latency; 0 effectively disables the temporal filtering.",
+        "guidance": "For high-performance/single-pass encoding, set arnrMaxFrames=0 to eliminate ARNR temporal filtering overhead. If you want to remove alt-ref entirely for the lowest latency/CPU, pair with --auto-alt-ref=0. If keeping alt-ref for some quality gain, use small values (1–3) and ensure --lag-in-frames ≥ arnrMaxFrames; tune --arnr-strength accordingly (e.g., 1–3). For noisy sources where quality matters and latency is acceptable, typical values are 5–7 with lag-in-frames around 16 (e.g., 5/3 per docs). Note: This control is VP8-specific in libvpx; it may be ignored for VP9 in some versions. Always benchmark: larger values raise CPU and DRAM bandwidth, while 0 reduces work and energy use at the cost of quality/compression efficiency.",
+        "risks": [
+          "Setting to 0 can reduce quality on noisy or low-light content (more flicker/grain) and lower PSNR/SSIM.",
+          "Lower compression efficiency with 0 (may require higher bitrate for same quality or suffer more artifacts at fixed bitrate).",
+          "If arnrMaxFrames exceeds lag-in-frames, it is effectively clamped, causing non-obvious results.",
+          "High values increase encode latency, CPU time, and memory traffic, impacting throughput and energy efficiency.",
+          "May be ignored for VP9 in some libvpx versions, leading to no effect if assumed active."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "allowResize": {
+      "name": "allowResize",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Avoid dynamic resizing to prevent extra processing and preserve input resolution."
+      },
+      "queries": [
+        "vpxenc resize-mode resize-allowed allow resize documentation"
+      ],
+      "summary": {
+        "name": "allowResize",
+        "category": "recommended",
+        "summary": "Controls whether the encoder may dynamically down/up-scale frames during encoding (vpxenc: --resize-allowed). When enabled, the encoder can change spatial resolution to meet real-time deadlines or bitrate/buffer constraints; when disabled, it preserves the input resolution for all frames.",
+        "guidance": "High-performance profile aiming to preserve input resolution should set allowResize=0 to avoid resolution changes, scaling overhead, and pipeline instability. This is appropriate when CPU headroom and bandwidth are sufficient to meet targets via rate control alone. If you observe real-time deadline misses, severe bitrate overshoot/undershoot, or thermal/CPU constraints, consider allowResize=1 to reduce pixels processed and stabilize rate control—especially in CBR/RT modes and when used alongside drop-frame and buffer settings. Validate downstream components (filters, decoders, analytics) if enabling, as some pipelines assume fixed resolution.",
+        "risks": [
+          "Disabled (0): May miss real-time deadlines under load, causing dropped frames or temporal artifacts.",
+          "Disabled (0): Higher bitrate/quantizer swings to meet targets can increase visible artifacts and energy use.",
+          "Enabled (1): Resolution oscillation can introduce quality flicker and scaling artifacts.",
+          "Enabled (1): Dynamic size changes may break pipelines that assume constant frame dimensions.",
+          "Enabled (1): Potential encode instability near resize thresholds (thrashing) and extra reallocations."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "constantBitrate": {
+      "name": "constantBitrate",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "constantBitrate",
+        "proposed": 1,
+        "reason": "Use CBR to pair with real-time, single-pass rate control for speed."
+      },
+      "queries": [
+        "vpxenc rate control VP9 CBR realtime deadline=rt buf-sz undershoot-pct overshoot-pct",
+        "libvpx VP9 rate control guide buf-sz buf-initial-sz buf-optimal-sz",
+        "WebM libvpx vpxenc VP9 auto-alt-ref quality impact arnr"
+      ],
+      "summary": {
+        "name": "constantBitrate",
+        "category": "recommended",
+        "summary": "Enables constant bitrate (CBR) rate control in libvpx (maps to --end-usage=cbr). Prioritizes predictable bandwidth and real-time, single-pass performance over peak quality/efficiency.",
+        "guidance": "Use --end-usage=cbr with --target-bitrate set to the link or storage cap. For real-time/single-pass, keep encoder latency tools conservative (e.g., low lag-in-frames) and consider --drop-frame and --resize-allow to stay within bitrate under bursts. Configure the VBV: set --buf-sz/--buf-initial-sz/--buf-optimal-sz to reflect player buffer (e.g., 2–6s total, initial 60–80% of total). Tighten rate stability with --undershoot-pct (high, e.g., 50–95) and --overshoot-pct (low, e.g., 10–25) for strict CBR. Bound quality with --min-q/--max-q appropriate to content. For throughput, combine with a faster speed preset (e.g., --good --cpu-used>=1) if needed; prefer 1-pass for live to reduce CPU and latency. Use 2-pass CBR only when bandwidth caps are strict and startup buffering is acceptable; otherwise prefer VBR for on-demand.",
+        "risks": [
+          "Quality degradation on complex scenes due to strict rate caps (visible artifacts or quantizer spikes).",
+          "Misconfigured VBV (buf sizes or (under/over)shoot) can cause bitrate oscillation, frame drops, or rebuffering.",
+          "Too aggressive overshoot limits can underutilize available bandwidth and reduce visual quality.",
+          "Without drop-frame/resize allowances, scenes with rate spikes may violate caps or cause instability.",
+          "Low-latency settings (reduced lag/alt-ref) with CBR can further reduce coding efficiency."
+        ],
+        "confidence": "high"
+      }
+    },
+    "twoPass": {
+      "name": "twoPass",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "One-pass encoding is faster than two-pass, suitable for high-performance."
+      },
+      "queries": [
+        "vpxenc two-pass one-pass VP9 cpu-used deadline good vs best"
+      ],
+      "summary": {
+        "name": "twoPass",
+        "category": "recommended",
+        "summary": "Enables 2-pass rate control in libvpx (vpxenc -p 2). First pass gathers stats; second pass uses them to allocate bits more efficiently, improving quality at a given target bitrate/VBR and smoothing playback. 1-pass is faster and lower latency but with less precise bitrate control.",
+        "guidance": "For high-performance (throughput/low-latency) encoding, disable twoPass (use 1-pass). Tune speed with --good/--cpu-used (or real-time presets) and appropriate threading; this minimizes wall-clock time and energy per output. Enable twoPass for offline/VoD when you need better quality per bitrate or steadier VBR/target-bitrate delivery—libvpx’s 2-pass is relatively fast but still adds another pass. If using 2-pass, keep bitrate/end-usage and keyframe settings consistent across passes and ensure stats I/O is not a bottleneck. Threads (-t) and other speed tools apply in both passes.",
+        "risks": [
+          "Enabling two-pass increases total encode time and CPU cycles (often ~2×), raising latency and energy consumption—unsuitable for live/real-time pipelines.",
+          "Requires reading/writing stats; slow or unreliable storage can bottleneck or fail the encode.",
+          "Mismatched parameters between passes (bitrate, end-usage, keyframe limits) can degrade results or cause failures.",
+          "Disabling two-pass reduces rate-control precision, risking bitrate spikes and quality variability that can harm smooth playback on low-end devices.",
+          "Lower efficiency at a fixed bitrate when two-pass is off can increase bandwidth usage or necessitate higher bitrates to achieve the same quality."
+        ],
+        "confidence": "high"
+      }
+    },
+    "autoAltRef": {
+      "name": "autoAltRef",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "autoAltRef",
+        "proposed": 0,
+        "reason": "Disable alt-ref frame generation and filtering to reduce computation."
+      },
+      "queries": [
+        "vpxenc auto-alt-ref arnr-strength arnr-maxframes VP9 documentation",
+        "WebM libvpx vpxenc VP9 auto-alt-ref quality impact arnr"
+      ],
+      "summary": {
+        "name": "autoAltRef",
+        "category": "recommended",
+        "summary": "Controls automatic alternate reference (alt-ref) frame generation. When enabled, the encoder builds a temporally filtered reference from future frames (requires lookahead) to improve compression efficiency and visual quality; when disabled, it reduces CPU, memory use, and latency.",
+        "guidance": "For high-performance/low-latency or CPU-constrained encoding, set --auto-alt-ref=0 (and consider --lag-in-frames=0) to eliminate lookahead and temporal filtering overhead. For offline or quality-first encodes, set --auto-alt-ref=1 with sufficient lookahead (e.g., --lag-in-frames≈10–16) and tune --arnr-maxframes and --arnr-strength to balance quality vs. compute. Note: auto alt-ref is only effective when lag-in-frames>0 and is commonly enabled in good/best presets; in real-time/one-pass modes it may be ignored or harmful due to added latency.",
+        "risks": [
+          "Disabling alt-ref reduces compression efficiency and can noticeably lower quality at low bitrates or require higher bitrate to maintain quality.",
+          "Enabling alt-ref increases latency proportional to lookahead (lag-in-frames), unsuitable for real-time streaming.",
+          "Higher CPU usage and power consumption from temporal filtering and buffering when enabled.",
+          "If enabled without sufficient lookahead (lag-in-frames=0), it provides no benefit and may lead to confusing results."
+        ],
+        "confidence": "high"
+      }
+    }
+  }
+}

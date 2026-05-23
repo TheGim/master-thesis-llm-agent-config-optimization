@@ -1,0 +1,158 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-20T21:59:11.090956Z",
+    "source_run_id": "3c5e60e1-4159-4867-9682-657d2377a72e"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx is a codec library/CLI encoder/decoder, not a long-running service; running directly on the host avoids container overhead and ensures full SIMD/CPU feature use for high performance.",
+    "prerequisites": [
+      "vpx-tools",
+      "libvpx7",
+      "libvpx-dev",
+      "build-essential",
+      "nasm",
+      "pkg-config"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "--threads",
+        "proposed": 12,
+        "reason": "Use all 12 logical CPUs to maximize parallelism."
+      },
+      {
+        "name": "--row-mt",
+        "proposed": 1,
+        "reason": "Enable VP9 row-based multi-threading for better core utilization and speed."
+      },
+      {
+        "name": "--cpu-used",
+        "proposed": 8,
+        "reason": "Fastest speed setting in good mode for maximum throughput."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "--deadline",
+        "proposed": "good",
+        "reason": "Fast preset with stable behavior; pairs well with high cpu-used."
+      },
+      {
+        "name": "--tile-columns",
+        "proposed": 3,
+        "reason": "Creates 8 horizontal tiles to feed threads; good for 1080p+ and complements row-mt."
+      },
+      {
+        "name": "--tile-rows",
+        "proposed": 0,
+        "reason": "Avoid vertical tiling; row-mt already provides vertical parallelism."
+      },
+      {
+        "name": "--passes",
+        "proposed": 1,
+        "reason": "Single-pass encoding for maximum speed."
+      },
+      {
+        "name": "--lag-in-frames",
+        "proposed": 0,
+        "reason": "Disables lookahead to reduce computation and latency."
+      },
+      {
+        "name": "--auto-alt-ref",
+        "proposed": 0,
+        "reason": "Disables alt-ref frame generation to reduce CPU cost."
+      },
+      {
+        "name": "--kf-max-dist",
+        "proposed": 240,
+        "reason": "Fewer keyframes reduce analysis overhead while remaining playback-friendly."
+      },
+      {
+        "name": "--codec",
+        "proposed": "vp9",
+        "reason": "Ensures VP9 encoder is used, enabling row-mt and tiling optimizations."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "vpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.log",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": true,
+      "endpoint": "/metrics"
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Whether vpx-tools (vpxenc/vpxdec) are installed and functional; discovery shows libvpx7 package present but binary detection failed.",
+    "Exact libvpx version and build features (row-mt, pthreads, high bit depth) in Ubuntu 22.04 packages.",
+    "Target content characteristics: resolution(s), frame rate, bit depth (8/10-bit), and acceptable quality/bitrate targets.",
+    "Latency and rate-control requirements (CQ/CRF vs VBR/CBR) and tolerance for quality loss with --cpu-used=8, --lag-in-frames=0, --auto-alt-ref=0.",
+    "Expected concurrency (number of simultaneous encodes) to size threads per job and avoid oversubscription.",
+    "Where input/output files will live (Linux filesystem vs /mnt/<drive> on WSL2), which heavily impacts I/O throughput.",
+    "Decoder/playback environment and acceptance of tiling (tile-columns=3) and larger GOP (kf-max-dist=240).",
+    "Whether the plan intends to remain on WSL2 or move to true bare-metal Linux for maximum performance.",
+    "Host power/thermal configuration (Windows power plan, cooling) that affects sustained AVX2 throughput.",
+    "Preference for using ffmpeg with libvpx-vp9 vs direct vpxenc for ingest/filters."
+  ],
+  "risks": [
+    "Running under WSL2 (Hyper-V) instead of true bare metal may reduce peak CPU and I/O performance and add scheduler overhead.",
+    "Using /mnt/<drive> (NTFS) paths in WSL2 can cause significant I/O bottlenecks versus the Linux root filesystem.",
+    "Distro libvpx may be slower than a custom -O3 -march=native build; potential performance left on the table.",
+    "Aggressive speed settings (--cpu-used=8, --lag-in-frames=0, --auto-alt-ref=0) can severely degrade compression efficiency and visual quality.",
+    "threads=12 with row-mt and 8 tiles can have diminishing returns and thread contention, especially at <=1080p.",
+    "Single-pass encoding can lead to unstable rate control and bitrate spikes under constraints.",
+    "tile-columns=3 reduces compression efficiency and may slightly impact quality on smaller resolutions.",
+    "Multiple concurrent encodes plus only 4 GB swap risk memory pressure and swapping under load.",
+    "Sustained AVX2 utilization can trigger thermal throttling, reducing throughput.",
+    "Other active processes (node, unknown services on ports 80/443/8080) may see performance impact when CPU is saturated.",
+    "Package/binary mismatch (package detected, library binary not) could indicate installation/layout issues that break toolchains."
+  ],
+  "next_steps": [
+    "Verify packages: sudo apt-get update && sudo apt-get install -y vpx-tools libvpx7 libvpx-dev build-essential nasm pkg-config",
+    "Confirm versions/features: dpkg-query -W -f='${Version}\\n' libvpx7 && vpxenc --help | grep -E 'row-mt|tile-columns|tile-rows'",
+    "Validate library files: dpkg -L libvpx7 | grep -E 'libvpx.so(\\.7)?' and ldconfig -p | grep libvpx",
+    "Run a quick functional test on Linux filesystem (not /mnt/*): time vpxenc --codec=vp9 --cpu-used=8 --threads=12 --row-mt=1 --tile-columns=3 --tile-rows=0 --deadline=good --passes=1 --lag-in-frames=0 --auto-alt-ref=0 --kf-max-dist=240 -o /home/$USER/out_test.webm /home/$USER/input_1080p.y4m",
+    "Benchmark scaling: compare threads and tiling: test with (threads=6/8/12) and (tile-columns=2 vs 3) while keeping row-mt=1; pick best FPS/quality.",
+    "Quality validation: enable metrics with --psnr or use ffmpeg filters (SSIM/VMAF) on a sample to ensure cpu-used=8 and no alt-ref meet quality targets.",
+    "If quality is insufficient, try: --auto-alt-ref=1 --lag-in-frames=16 and/or lower --cpu-used to 5–6; re-benchmark.",
+    "Ensure I/O placement: put inputs/outputs and temp files under /home or /var/tmp; avoid /mnt/c,/mnt/d for performance.",
+    "Check concurrency plan: if running multiple jobs, cap per-job threads to avoid oversubscription (e.g., 2 jobs x 6 threads or 3 jobs x 4 threads).",
+    "Thermal/power: set Windows host to High Performance/Ultimate Performance power plan; ensure adequate cooling for sustained AVX2 loads.",
+    "Monitor for pressure: use top/htop, vmstat 1, and iostat -x 1 to watch CPU, memory, swap, and disk during encodes.",
+    "Optional for isolation: taskset -c 0-11 vpxenc ... to keep workloads from interfering with other services.",
+    "Validate decoder compatibility with tiling and GOP on target playback devices/browsers.",
+    "Consider ffmpeg pipeline if needed: ffmpeg -i input.mp4 -c:v libvpx-vp9 -row-mt 1 -threads 12 -tile-columns 3 -tile-rows 0 -cpu-used 8 -deadline good -lag-in-frames 0 -auto-alt-ref 0 -g 240 -c:a libopus -b:a 128k out.webm",
+    "If throughput is insufficient, evaluate a custom build: git clone https://chromium.googlesource.com/webm/libvpx && ./configure --enable-vp9 --enable-vp9-highbitdepth --enable-runtime-cpu-detect --enable-multithread --as=nasm --target=x86_64-linux-gcc && make -j12 && sudo make install; re-test.",
+    "Confirm WSL2 resource config (.wslconfig) allows full CPU/memory as intended; avoid unintended limits.",
+    "Decide on final keyframe strategy (kf-max-dist) based on frame rate and seeking requirements (e.g., 240@30fps ≈8s; adjust for 60fps if needed)."
+  ]
+}

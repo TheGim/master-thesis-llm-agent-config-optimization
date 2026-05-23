@@ -1,0 +1,98 @@
+{
+  "meta": {
+    "run_id": "6a9b0170-2094-4f74-998c-d2d56c57710e",
+    "timestamp": "2026-04-24T04:08:32.092473Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "keepalive": {
+      "name": "keepalive",
+      "category": "critical",
+      "plan_entry": {
+        "name": "keepalive",
+        "proposed": 1,
+        "reason": "Enable HTTP keep-alives to reduce connection setup overhead; profile targets keepalive_timeout ~30s and system has ample CPU/RAM for many concurrent persistent connections."
+      },
+      "queries": [
+        "nginx keepalive_timeout directive official documentation",
+        "nginx map of keepalive settings keepalive_timeout keepalive_requests official"
+      ],
+      "summary": {
+        "name": "keepalive",
+        "category": "critical",
+        "summary": "Controls HTTP persistent connections so multiple requests can reuse the same TCP/TLS session. In nginx this behavior is tuned primarily via keepalive_timeout (idle time before closing), keepalive_requests (max requests per connection; default 1000), keepalive_time (overall window during which a keep-alive client connection is not closed; default 1h), and compatibility helpers like keepalive_disable and keepalive_min_timeout.",
+        "guidance": "- High-performance profile: enable persistent connections and set keepalive_timeout around 30s to balance reuse and resource footprint.\n- Keep keepalive_requests near the default (1000). Raising it too high can increase per-connection memory usage; lowering it forces more reconnects (more CPU/TLS handshakes). Adjust only with measurement.\n- keepalive_time default (1h) is generally safe; lower it if you need workers to drain faster on graceful reloads or to free long-idle connections sooner under heavy load.\n- If specific clients misbehave, use keepalive_disable (e.g., legacy MSIE6 or affected Safari variants). keepalive_min_timeout can enforce a minimum advertised timeout for interoperability.\n- Scale worker_connections and OS file descriptor limits to match expected concurrent keep-alive sockets. Monitor memory, FD utilization, and connection states under production-like load.\n- For proxying to backends, tune upstream connection reuse separately (upstream keepalive directive) to avoid upstream handshake overhead.",
+        "risks": [
+          "Excessively long keepalive_timeout or keepalive_time can pin many idle sockets, exhausting memory/file descriptors and reducing effective concurrency.",
+          "Setting keepalive_requests too high delays freeing per-connection allocations and can increase memory usage under load.",
+          "Setting keepalive_timeout or keepalive_requests too low increases TCP/TLS handshakes, CPU usage, latency, and network churn.",
+          "Client-specific bugs can cause hangs or resets; use keepalive_disable for known-problem browsers.",
+          "Long keepalive_time can prolong worker shutdown during graceful reloads, retaining resources longer than desired."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "tls": {
+      "name": "tls",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "tls",
+        "proposed": 1,
+        "reason": "Serve HTTPS on 8443 per profile; CPU supports AES-NI for fast TLS and enabling TLS is essential for modern high-performance deployments."
+      },
+      "queries": [
+        "nginx http2 configuration official docs alpn",
+        "nginx ssl ecdsa certificate configuration dual rsa",
+        "nginx ssl_session_cache ssl_session_tickets OCSP stapling documentation",
+        "Ubuntu 22.04 certbot dns plugin dns-01 documentation",
+        "acme.sh ECDSA certificate dns api dns-01 guide"
+      ],
+      "summary": {
+        "name": "tls",
+        "category": "recommended",
+        "summary": "Enable TLS/HTTPS termination in Nginx (listen with ssl, enable HTTP/2 and optionally QUIC) and tune protocols, ciphers, and resumption to reduce latency and CPU cost while maintaining robustness.",
+        "guidance": "- Terminate HTTPS on 8443: use listen 8443 ssl; enable HTTP/2 via the http2 directive (avoid the deprecated listen http2 parameter). Add a separate UDP listener if enabling QUIC/HTTP/3 (listen 8443 quic reuseport;).\n- Certificates: use RSA+ECDSA dual certs when possible to optimize handshake performance and compatibility.\n- Protocols: prefer TLSv1.3 and TLSv1.2 only; disable older protocols. Per SNI behavior, set ssl_protocols on the default server to ensure correct negotiation for all names.\n- Ciphers: favor AEAD suites (AES-GCM with AES‑NI hardware acceleration; ChaCha20-Poly1305 as a fallback for non-AES-NI clients). For TLSv1.3, rely on the built-in suites ordering.\n- Resumption: enable session resumption to cut handshake CPU/latency (ssl_session_cache shared:SSL:<size>; ssl_session_timeout 1d). Use session tickets only with key rotation; otherwise disable tickets to preserve forward secrecy.\n- OCSP stapling: enable stapling and verification to reduce client-side validation latency; ensure resolver and trusted chain are configured.\n- If proxying upstream over HTTPS: keep proxy_ssl_session_reuse on; validate upstream with proxy_ssl_trusted_certificate and proxy_ssl_verify on for robustness.\n- Monitor: track handshake rates, session reuse ratio, and CPU usage; adjust cache size and ticket policy accordingly.",
+        "risks": [
+          "Misplacing ssl_protocols (not on the default server) can cause failed negotiations due to SNI application order.",
+          "Enabling weak/legacy protocols or ciphers degrades security and may increase CPU due to less efficient algorithms.",
+          "Disabling session resumption raises handshake CPU cost and latency; enabling tickets without secure rotation weakens forward secrecy.",
+          "QUIC/HTTP/3 may increase CPU and exposure to UDP-specific issues if not tuned; potential amplification/compatibility concerns.",
+          "Incorrect OCSP stapling setup (no resolver/CA trust) can lead to validation failures or degraded performance.",
+          "Certificate/key mismatches or missing ECDSA/RSA variants can reduce compatibility or performance."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "ecdsaCertificate": {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "ecdsaCertificate",
+        "proposed": 1,
+        "reason": "ECDSA certificates provide faster handshakes and lower CPU cost than RSA at scale; broad client support makes this optimal for high connection rates."
+      },
+      "queries": [
+        "nginx ssl ecdsa certificate configuration dual rsa",
+        "acme.sh ECDSA certificate dns api dns-01 guide"
+      ],
+      "summary": {
+        "name": "ecdsaCertificate",
+        "category": "recommended",
+        "summary": "Serve an ECDSA TLS certificate in NGINX to reduce handshake CPU cost and latency versus RSA, increasing connection throughput while maintaining strong security. For maximum compatibility, deploy ECDSA alongside an RSA certificate.",
+        "guidance": "- Obtain an ECDSA certificate (prefer P-256/prime256v1 for broad support and best performance); ensure the CA issues an ECDSA chain/intermediate.\n- Configure in the TLS server block with both ECDSA and RSA (for fallback):\n  ssl_certificate /etc/nginx/ssl/site-ecdsa-fullchain.pem;\n  ssl_certificate_key /etc/nginx/ssl/site-ecdsa.key;\n  ssl_certificate /etc/nginx/ssl/site-rsa-fullchain.pem;\n  ssl_certificate_key /etc/nginx/ssl/site-rsa.key;\n  NGINX (with modern OpenSSL) auto-selects the best cert per client.\n- Prefer efficient groups for key exchange: ssl_ecdh_curve X25519:P-256; (keeps performance high; certificate curve for ECDSA should be P-256 or P-384, typically P-256).\n- Verify certificate chains and negotiate paths with testing (e.g., multiple client types, TLS 1.2/1.3) and monitor handshake failures. Keep session resumption (tickets/IDs) enabled to further cut CPU.\n- Use ACME tooling that can issue and renew ECDSA keys (and RSA if dual-cert) to avoid expiry gaps. Reload NGINX after deployment.",
+        "risks": [
+          "Legacy/embedded clients without ECDSA support will fail if only ECDSA is offered (keep RSA fallback for compatibility).",
+          "Incorrect or missing ECDSA intermediate chain causes handshake failures despite a valid leaf cert.",
+          "Choosing uncommon or high-cost curves (only P-384, or exotic curves) can reduce compatibility and increase CPU versus P-256.",
+          "Older NGINX/OpenSSL stacks may not properly select between multiple cert types; upgrade to a modern version.",
+          "ACME/renewal automation may handle only RSA by default; ECDSA certs can expire unnoticed without proper automation.",
+          "FIPS/HSM or offload devices may not support selected curves (ECDSA/X25519), disabling acceleration or breaking handshakes."
+        ],
+        "confidence": "low"
+      }
+    }
+  }
+}

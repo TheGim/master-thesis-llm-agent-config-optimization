@@ -1,0 +1,169 @@
+{
+  "meta": {
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-19T13:15:20.317086Z",
+    "source_run_id": "ea2e3725-133f-48dc-a4ab-4bfc5584fd8d"
+  },
+  "deployment": {
+    "tool_type": "service",
+    "mode": "docker-compose",
+    "rationale": "PostgreSQL is a long-running service that listens on 5432; Docker is available, and docker-compose offers isolated, reproducible, high-performance deployment with clean volume and resource control.",
+    "prerequisites": [
+      "docker (engine)",
+      "docker-compose-plugin"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "workers": 24,
+      "affinity": "0-11"
+    },
+    "memory": {
+      "cache_mb": 4096,
+      "limits": "12g"
+    },
+    "network": {
+      "ports": [
+        5432
+      ],
+      "backlog": 2048,
+      "keepalive": 300
+    },
+    "storage": {
+      "fs": "ext4",
+      "mount_opts": [
+        "noatime",
+        "nodiratime",
+        "lazytime"
+      ],
+      "logs_path": "/var/log/postgresql"
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "fsync",
+        "proposed": 0,
+        "reason": "Disable WAL flushes to maximize write throughput; highest impact on performance, with crash-safety trade-off."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "synchronousCommit",
+        "proposed": 0,
+        "reason": "Asynchronous commits reduce per-transaction latency and increase TPS for write-heavy loads."
+      },
+      {
+        "name": "trackActivities",
+        "proposed": 0,
+        "reason": "Disable session activity tracking to cut instrumentation overhead when observability is non-critical."
+      },
+      {
+        "name": "trackCounts",
+        "proposed": 0,
+        "reason": "Reduce stats collection overhead to improve throughput when detailed pg_stat metrics are not required."
+      },
+      {
+        "name": "fullPageWrites",
+        "proposed": 0,
+        "reason": "Lower WAL volume and checkpoint amplification for higher write performance; reduces crash recovery safety."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "postgres",
+    "caps": [],
+    "tls": {
+      "enable": true,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/postgresql/postgresql-%Y-%m-%d.csv",
+      "error_log": "/var/log/postgresql/postgresql-error-%Y-%m-%d.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": true,
+      "endpoint": "http://127.0.0.1:9187/metrics"
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Is this environment (WSL2) intended for production or benchmarking only?",
+    "Acceptable RPO/RTO and explicit tolerance for data loss/corruption with fsync=off, full_page_writes=off, synchronous_commit=off.",
+    "Workload profile: OLTP vs OLAP, read/write mix, peak TPS/QPS, average/peak connection count, transaction size.",
+    "Whether autovacuum and planner statistics are required; impact of disabling track_counts/track_activities acceptable?",
+    "Exact storage plan for PGDATA and WAL: named Docker volumes vs bind mounts; if bind mounts, are they on Linux ext4 inside WSL2 or on Windows NTFS paths?",
+    "Target disk/device for data/WAL (e.g., use of /dev/sdf) and ability to create/mount ext4 with noatime,nodiratime,lazytime.",
+    "Need for separate WAL volume and expected write IOPS/latency budget.",
+    "Whether Docker Desktop (WSL2 backend) is used and compose plugin version availability.",
+    "Network access pattern: clients local to WSL VM, on Windows host, or remote; requirement for TLS/SSL.",
+    "Desired CPU pinning policy: confirm cpuset 0-11 and reconcile with proposed 24 workers on 12 logical CPUs.",
+    "Required sysctls (somaxconn, tcp backlog, keepalive) and whether WSL2 allows setting them from Docker.",
+    "Backup/archiving strategy (base backups, WAL archiving, PITR) and recovery testing cadence.",
+    "Monitoring/observability requirements; which pg_stat views/extensions must be enabled despite overhead.",
+    "Logging strategy: stdout vs file inside container; retention and rotation requirements.",
+    "Version requirements for PostgreSQL and extensions (image tag selection).",
+    "THP/hugepages policy and whether WSL2 supports required settings.",
+    "Security requirements: authentication method, TLS, network exposure, firewalling under WSL NAT.",
+    "Disk scheduler and queue depth configuration needs for target storage.",
+    "Constraints from WSL .wslconfig (memory/CPU limits) that may cap available resources.",
+    "Expected concurrency for connection pooling and whether pgbouncer is in scope"
+  ],
+  "risks": [
+    "High risk of data loss and on-disk corruption with fsync=off and full_page_writes=off, especially under crash, power loss, or WSL/Windows restart.",
+    "Asynchronous commits (synchronous_commit=off) can lose acknowledged transactions on crash.",
+    "Disabling track_counts undermines autovacuum and statistics, leading to table/index bloat and degraded query plans.",
+    "WSL2 + Docker Desktop bind mounts to Windows paths cause severe I/O latency and unreliable fsync semantics; can negate performance gains.",
+    "Observed high iowait and competing stress-ng-hdd load indicate storage contention that will throttle PostgreSQL.",
+    "CPU sizing mismatch: 24 workers with only 12 logical CPUs increases context switching and latency; affinity 0-11 may be ignored without cpuset.",
+    "No cgroup limits (unlimited) risks WSL OOM or Windows pressure; Postgres + page cache may exceed available RAM.",
+    "Ext4 mount options for Docker named volumes typically not honored; expected noatime/nodiratime/lazytime may not apply.",
+    "Checkpoint/WAL spikes if WAL and data share device; worse with durability disabled producing inconsistent snapshots.",
+    "Sysctl backlog/keepalive settings may not apply under WSL2, leading to dropped connections under load.",
+    "Container logging (json-file) can grow unbounded without rotation, consuming disk rapidly.",
+    "Security exposure if binding 0.0.0.0 without TLS/firewall in a NATed WSL environment.",
+    "Swap limited to 4GB; under memory pressure, swap thrash will hurt latency or trigger OOM kills.",
+    "Transparent Huge Pages may be enabled causing latency spikes; WSL2 may limit ability to change.",
+    "Unplanned Windows updates/reboots can abruptly terminate WSL2, increasing crash/corruption risk given durability-off settings.",
+    "Port mapping/NAT in WSL may add latency and complicate remote access and firewalling.",
+    "Lack of defined backup/PITR pipeline makes recovery impossible or inconsistent with durability-off settings.",
+    "Logs_path (/var/log/postgresql) mismatches container default (stdout), risking missing logs or double-logging if not configured.",
+    "Disk device choice unclear; placing PGDATA on the root VHD competes with Docker storage and reduces I/O consistency",
+    "Potential TLS/off-host authentication gaps if performance shortcuts bypass encryption/hardening"
+  ],
+  "next_steps": [
+    "Decide durability posture; if any data integrity is required, enable fsync=on and full_page_writes=on; consider keeping synchronous_commit=off only.",
+    "Select PostgreSQL image version (e.g., postgres:16) aligned with extension needs; pin exact tag.",
+    "Provision storage: avoid Windows bind mounts; use Docker named volumes inside WSL2 ext4 or mount a dedicated ext4 filesystem (e.g., /dev/sdf) with noatime,nodiratime,lazytime and map as a bind mount from Linux path.",
+    "If possible, separate WAL onto a low-latency volume; configure wal_log_hints, wal_compression=on, and test with pg_test_fsync.",
+    "Apply Docker resource controls in compose: cpus: \"12\", cpuset: \"0-11\", memory: \"12g\" (or host-appropriate), and set ulimits (nofile).",
+    "Tune PostgreSQL: shared_buffers ~4GB, effective_cache_size ~8-10GB, work_mem sized per-connection, maintenance_work_mem large for maintenance, checkpoint_timeout 15m, checkpoint_completion_target 0.9, max_wal_size increased.",
+    "Reconsider track_counts/track_activities; if autovacuum and planning matter, keep them enabled and use other ways to reduce overhead.",
+    "Implement connection pooling (pgbouncer) and set reasonable max_connections.",
+    "Configure sysctls via docker-compose (if supported on WSL2): net.core.somaxconn=2048, net.ipv4.tcp_keepalive_time=300; validate with sysctl -a.",
+    "Set logging to stdout with docker log rotation (json-file max-size, max-file) or mount /var/log/postgresql with logrotate inside container.",
+    "Define security: strong auth via secrets, restrict listen_addresses, TLS if traffic leaves host, and firewall/NAT rules.",
+    "Establish backups: base backups + WAL archiving for PITR; test restore; document RPO/RTO consistent with durability choices.",
+    "Benchmark before production: stop competing I/O load, run pgbench/fio, capture latency percentiles, and iterate settings.",
+    "Validate WSL2 constraints (.wslconfig) for memory/CPU; adjust to meet sizing; consider moving to native Linux VM/bare metal for production.",
+    "Check and set THP=never if supported; otherwise set Postgres huge_pages=off or try; set vm.swappiness=1 if possible.",
+    "Confirm compose plugin availability (docker compose version) and create docker-compose.yml with volumes, resources, sysctls, healthcheck.",
+    "Plan WAL/archive and base backup storage capacity and retention; monitor disk usage and set alerts.",
+    "Implement monitoring/exporters (node_exporter, postgres_exporter); if stats disabled, ensure alternative telemetry covers SLOs.",
+    "Verify network path and latency; test connection backlog under load; ensure NAT/firewall permits required access.",
+    "Document rollback plan to re-enable durability options if corruption/loss is observed during testing"
+  ]
+}

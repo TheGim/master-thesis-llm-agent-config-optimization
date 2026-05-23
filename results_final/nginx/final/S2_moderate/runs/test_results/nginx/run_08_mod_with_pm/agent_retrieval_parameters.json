@@ -1,0 +1,286 @@
+{
+  "meta": {
+    "run_id": "3c4eeab5-9f42-486b-a6b3-337ef8135af0",
+    "timestamp": "2026-04-23T22:17:21.922309Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "keepalive": {
+      "name": "keepalive",
+      "category": "critical",
+      "plan_entry": {
+        "name": "keepalive",
+        "proposed": 1,
+        "reason": "High-performance profile benefits from connection reuse; aligns with planned keepalive_timeout ~30s to cut handshake overhead under load."
+      },
+      "queries": [
+        "site:nginx.org keepalive_timeout keepalive_requests directive performance",
+        "site:nginx.org upstream keepalive directive proxy_http_version 1.1"
+      ],
+      "summary": {
+        "name": "keepalive",
+        "category": "critical",
+        "summary": "Enables upstream connection reuse by keeping a per-worker cache of idle persistent TCP/TLS connections to each upstream; value sets the maximum number of idle connections retained. Reduces handshake overhead and latency, improving throughput and CPU/energy efficiency under load.",
+        "guidance": "Use in the upstream {} block (e.g., keepalive 32) to enable connection caching. For high-performance, start with 32–128 per upstream per worker, then tune based on backend capacity and observed concurrency. Pair with proxy_http_version 1.1 (or 2) and proxy_set_header Connection \"\" so nginx can reuse upstream connections. Align with upstream/client timeouts (e.g., keepalive_timeout ≈ 30s) and cap lifetime/requests via keepalive_time and keepalive_requests to bound memory. Monitor open FDs, upstream connection counts, and cache hit rate; multiply the configured value by worker_processes and number of upstream servers when estimating resource usage. Shorten timeouts if behind NATs/firewalls with aggressive idle timeouts. For TLS backends, benefits are larger due to avoided handshakes; ensure upstream limits (max connections) are not exceeded by aggregated keepalive pools.",
+        "risks": [
+          "Too low (e.g., 1) under concurrency causes frequent TCP/TLS handshakes, higher CPU, latency spikes, and wasted energy.",
+          "Too high inflates per-connection memory, file descriptor usage, and can overwhelm upstreams with many idle connections.",
+          "Misuse without proxy_http_version 1.1/2 or incorrect Connection header prevents reuse, negating benefits.",
+          "Long-lived idle connections may be dropped by NAT/firewalls, causing resets and retries if timeouts are too high.",
+          "Per-worker, per-upstream accounting can lead to unexpected aggregate connection counts when scaling workers or upstream servers."
+        ],
+        "confidence": "low"
+      }
+    },
+    "tls": {
+      "name": "tls",
+      "category": "critical",
+      "plan_entry": {
+        "name": "tls",
+        "proposed": 1,
+        "reason": "TLS needed for 8443; CPU supports AES-NI (aes flag) for fast AES-GCM, minimizing crypto overhead."
+      },
+      "queries": [
+        "site:nginx.org/en/docs/http/ngx_http_v2_module.html http2 configuration listen ssl",
+        "site:nginx.org HTTP/3 QUIC nginx 1.25 configuration listen quic reuseport",
+        "site:nginx.org ssl_certificate ECDSA RSA dual certificate configuration",
+        "site:nginx.org ssl_ciphers TLSv1.3 AES-GCM configuration",
+        "site:nginx.org ssl_session_cache ssl_session_tickets ssl_session_timeout performance",
+        "site:nginx.org ssl_stapling OCSP configuration nginx"
+      ],
+      "summary": {
+        "name": "tls",
+        "category": "critical",
+        "summary": "Enable TLS on NGINX listeners (e.g., port 8443) to serve HTTPS. Use the listen ssl parameter and pair with HTTP/2 or QUIC where appropriate. Favor modern protocols and ciphers to reduce CPU, latency, and energy use while maintaining robustness.",
+        "guidance": "- Enable TLS on the listener: listen 8443 ssl; for HTTP/2 prefer the http2 directive (the listen http2 parameter is deprecated); for HTTP/3 add a separate UDP listener with quic when available.\n- Protocols: prefer TLSv1.3 (with fallback to TLSv1.2 if you need broad compatibility). Disable TLSv1.0/1.1.\n- Ciphers: prioritize AEAD ciphers. With AES-NI CPUs, prefer AES-GCM; keep ChaCha20-Poly1305 as a second choice for clients without AES acceleration. Prefer ECDHE key exchange.\n- Certificates: provide ECDSA (primary) and RSA (secondary) certificates to optimize handshake performance while preserving compatibility.\n- Session resumption: enable and size ssl_session_cache (shared) and ssl_session_timeout appropriately; use session tickets with key rotation (or disable if you cannot rotate). This reduces handshake CPU and energy per connection.\n- OCSP stapling: enable ssl_stapling and ssl_stapling_verify and configure a reliable resolver to avoid client-side revocation lookups that add latency.\n- Curves: prefer X25519 and secp256r1 for fast, widely supported ECDHE.\n- Keepalive: use reasonable keepalive_timeout to amortize handshake cost without holding idle connections excessively; tune to your traffic pattern.\n- HTTP/2/3: enable HTTP/2 for multiplexing and header compression; consider QUIC/HTTP/3 for mobile/latency-sensitive paths, but validate UDP path quality and tune system UDP buffers.\n- Monitoring: track handshake rates, session reuse rate, and CPU usage; regressions in reuse or stapling often manifest as higher CPU and tail latency.",
+        "risks": [
+          "Improper protocol/cipher selection can cause client incompatibility, handshake failures, or HTTP/2 being disabled.",
+          "Low session resumption rates significantly increase handshake CPU load and energy consumption under high concurrency.",
+          "Using session tickets without key rotation weakens forward secrecy and increases compromise impact.",
+          "Misconfigured OCSP stapling (or missing resolver) can add handshake latency or cause timeouts.",
+          "Enabling HTTP/3/QUIC without UDP tuning may degrade performance due to loss, amplification limits, or path MTU issues.",
+          "ECDSA-only certificates can break older clients; RSA-only increases handshake CPU, especially on mobile.",
+          "Using the deprecated listen http2 parameter instead of the http2 directive may lead to configuration issues in newer versions."
+        ],
+        "confidence": "low"
+      }
+    },
+    "ecdsaCertificate": {
+      "name": "ecdsaCertificate",
+      "category": "critical",
+      "plan_entry": {
+        "name": "ecdsaCertificate",
+        "proposed": 1,
+        "reason": "ECDSA certs reduce handshake CPU and latency on modern clients, improving TLS throughput."
+      },
+      "queries": [
+        "site:nginx.org ssl_certificate ECDSA RSA dual certificate configuration"
+      ],
+      "summary": {
+        "name": "ecdsaCertificate",
+        "category": "critical",
+        "summary": "Configures nginx to present an ECDSA TLS certificate (in addition to or instead of RSA) so modern clients use ECDSA, lowering handshake CPU cost and latency and improving TLS throughput.",
+        "guidance": "- Prefer dual-cert deployment: keep your existing RSA cert as fallback and add an ECDSA cert/key to the same server to maximize client compatibility while getting performance gains on modern clients.\n- Use a P-256 (prime256v1) ECDSA cert for best performance and widest compatibility; P-384 is slower and rarely beneficial.\n- Ensure your OpenSSL/nginx build supports TLS 1.2/1.3 and ECDSA. Prioritize TLS 1.3 where possible.\n- Order matters: list the ECDSA certificate pair before the RSA pair so capable clients pick ECDSA first (nginx selects based on client capability and order).\n- Set efficient ECDHE curves for key exchange (e.g., X25519 and P-256) to balance speed and compatibility; verify curve configuration aligns with your OpenSSL capabilities.\n- Keep OCSP stapling enabled and working to avoid extra client validation latency; verify the ECDSA chain and stapling endpoint support.\n- Monitor handshake CPU and handshake rate under load after enabling ECDSA; expect lower server-side CPU per connection and reduced tail latency.\n- For high-performance sites, combine with session resumption (tickets/IDs) and HTTP/2 or HTTP/3 to further reduce connection overhead and energy use.",
+        "risks": [
+          "Client incompatibility if only ECDSA is deployed (legacy clients lacking ECDSA support will fail without an RSA fallback).",
+          "Misordered or mismatched certificate/key pairs can cause handshake failures.",
+          "Using only high-cost curves (e.g., P-384) can increase CPU and reduce throughput compared to P-256.",
+          "Incorrect or incomplete chain for the ECDSA certificate can break OCSP stapling or validation on some clients.",
+          "OpenSSL/nginx builds without proper ECDSA/curve support will silently fall back or fail handshakes.",
+          "Operational complexity: managing two parallel certificates (RSA and ECDSA) increases renewal and monitoring overhead."
+        ],
+        "confidence": "low"
+      }
+    },
+    "processCount": {
+      "name": "processCount",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "processCount",
+        "proposed": 8,
+        "reason": "12 logical CPUs available; use high parallelism while respecting model cap (max 8) for worker processes."
+      },
+      "queries": [],
+      "summary": {
+        "name": "processCount",
+        "category": "recommended",
+        "summary": "Number of nginx worker processes (maps to worker_processes). Governs how much parallelism nginx can achieve across CPU cores, directly affecting throughput, latency under load, and CPU/memory use.",
+        "guidance": "For high-performance on a 12 vCPU host, start with 8 workers to maximize parallelism without excessive context switching. Alternatively, use worker_processes auto when the runtime accurately reflects available CPUs (cap via automation if needed). If traffic is CPU-bound (TLS, compression, WAF), consider aligning workers with physical cores rather than logical threads and validate with load tests. Pair with listen ... reuseport (or keep accept_mutex on) to balance connections across workers. Ensure worker_connections and worker_rlimit_nofile are raised so effective capacity ≈ processCount × worker_connections. In containers/VMs, derive the count from cgroup CPU quotas to avoid oversubscription. Optionally pin workers with worker_cpu_affinity for better cache locality. Monitor CPU utilization and tail latency; adjust up/down to balance throughput, latency, and power usage.",
+        "risks": [
+          "Too many workers can oversubscribe CPUs, causing context switching, cache thrash, and higher tail latency.",
+          "Too few workers underutilize CPUs, reducing throughput and increasing queueing delays.",
+          "In containers/VMs, auto may detect host CPUs instead of cgroup-limited CPUs, leading to throttling and instability.",
+          "Higher process counts increase memory footprint per worker (connections, buffers, SSL state), impacting overall system memory.",
+          "Without reuseport/accept_mutex tuning, connection distribution can be uneven (thundering herd), hurting performance.",
+          "On NUMA systems, poor core affinity can increase cross-node memory access latency."
+        ],
+        "confidence": "low"
+      }
+    },
+    "sendfile": {
+      "name": "sendfile",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "sendfile",
+        "proposed": 1,
+        "reason": "Improves static file throughput on ext4 with noatime/nodiratime/lazytime."
+      },
+      "queries": [
+        "site:nginx.org sendfile tcp_nopush tcp_nodelay ngx_http_core_module"
+      ],
+      "summary": {
+        "name": "sendfile",
+        "category": "recommended",
+        "summary": "Enables kernel zero-copy sendfile() for static files, bypassing user-space buffers. Improves throughput and lowers CPU use by reducing copies and syscalls; pairs with TCP_NOPUSH/TCP_CORK to coalesce headers and full packets. Best for local filesystems (e.g., ext4/xfs), aiding both performance and energy efficiency.",
+        "guidance": "Enable for static file locations or globally (http { sendfile on; }). For high-performance HTTP/1.x, also set tcp_nopush on; keep tcp_nodelay on for keep‑alive small responses. Consider sendfile_max_chunk 512k–2m to prevent a single fast client from monopolizing a worker and to reduce latency spikes. Expect no benefit when responses are transformed (e.g., gzip filter, SSI); gzip_static still benefits. Typically not used for HTTP/2 or TLS without kTLS; safe to leave on but effect may be limited. Prefer local filesystems (ext4/xfs) and mounts with noatime,nodiratime,lazytime to cut metadata writes. Disable in locations serving from NFS/CIFS/FUSE/encrypted/stacked FS if errors or truncation occur. Avoid combining with aio/directio for the same files. Monitor latency and worker utilization; tune sendfile_max_chunk and tcp_nopush accordingly.",
+        "risks": [
+          "On networked/stacked/encrypted filesystems (NFS/CIFS/FUSE/eCryptFS), sendfile() may be unsupported or unstable, causing EINVAL/truncated responses.",
+          "Large uninterrupted sendfile() calls can monopolize a worker and increase tail latency; mitigate with sendfile_max_chunk.",
+          "With tcp_nopush on, very small responses may be delayed until packets are coalesced; ensure tcp_nodelay remains appropriate for small/interactive traffic.",
+          "No benefit (and sometimes disabled) when responses are modified by filters (e.g., gzip, SSI) unless using precompressed gzip_static.",
+          "Little to no effect for TLS without kTLS and typically not used for HTTP/2, which can lead to misattributed performance expectations.",
+          "Conflicts with aio/directio paths; enabling those may disable sendfile use."
+        ],
+        "confidence": "high"
+      }
+    },
+    "tcpNoPush": {
+      "name": "tcpNoPush",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "tcpNoPush",
+        "proposed": 1,
+        "reason": "With sendfile, coalesces packets to reduce overhead on large responses."
+      },
+      "queries": [
+        "site:nginx.org sendfile tcp_nopush tcp_nodelay ngx_http_core_module",
+        "site:kernel.org net.core.somaxconn documentation backlog"
+      ],
+      "summary": {
+        "name": "tcpNoPush",
+        "category": "recommended",
+        "summary": "Enables TCP_NOPUSH/TCP_CORK when sendfile is used so NGINX coalesces headers and file data into full-sized packets, improving throughput and reducing packetization overhead for large static responses.",
+        "guidance": "Enable tcp_nopush on in http/server/location blocks together with sendfile on when serving large static files. This optimizes packetization (full MSS-sized segments), cutting per-packet CPU/interrupt overhead and improving throughput and energy efficiency under high load. It is only effective when sendfile is active; it has little or no effect for responses that cannot use sendfile (e.g., SSL/TLS, gzip/filters, dynamic or proxied content with buffering/processing). For bulk transfers, consider pairing with sendfile_max_chunk to prevent a single connection from monopolizing a worker. If your workload is latency-sensitive (small objects, streaming/chunked/unbuffered proxying), test with tcp_nopush off, as coalescing can delay sends. Keep tcp_nodelay on for keep-alive traffic as default; the kernel will manage interaction with TCP_CORK. Validate gains by measuring throughput, tail latency, packet counts, and retransmits under realistic load on your OS (Linux/FreeBSD).",
+        "risks": [
+          "Can increase latency for small or streaming/chunked responses by delaying transmission until buffers fill.",
+          "No effect when sendfile is not used (e.g., many TLS/encrypted or filtered responses), which can lead to misleading expectations.",
+          "Interaction with tcp_nodelay and buffering can change response timing; improper tuning may hurt latency-sensitive traffic.",
+          "Platform-specific behavior (uses TCP_CORK on Linux, TCP_NOPUSH on FreeBSD); unsupported platforms ignore it.",
+          "Large file transfers may still impact worker fairness without complementary limits like sendfile_max_chunk."
+        ],
+        "confidence": "high"
+      }
+    },
+    "tcpNoDelay": {
+      "name": "tcpNoDelay",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "tcpNoDelay",
+        "proposed": 1,
+        "reason": "Cuts latency on keepalive connections for small/interactive responses."
+      },
+      "queries": [
+        "site:nginx.org sendfile tcp_nopush tcp_nodelay ngx_http_core_module",
+        "site:kernel.org net.core.somaxconn documentation backlog"
+      ],
+      "summary": {
+        "name": "tcpNoDelay",
+        "category": "recommended",
+        "summary": "Enables TCP_NODELAY (tcp_nodelay) to disable Nagle’s algorithm, reducing latency on keep‑alive, SSL, unbuffered proxy, and WebSocket connections—especially for small or interactive responses.",
+        "guidance": "Keep tcp_nodelay enabled (default). Explicitly set `tcp_nodelay on;` in http/server/location to ensure low latency for small responses and interactive workloads. Use alongside `sendfile on;` and `tcp_nopush on;` for large file delivery (they apply at different phases and are complementary). Ensure keep‑alive is enabled to benefit. Leave it off only if you have measured throughput gains on bulk transfers with many small writes over high‑latency links.",
+        "risks": [
+          "Higher packet rate (more small packets) can increase CPU/interrupt load and slightly reduce throughput on congested or high‑latency networks.",
+          "May increase power consumption due to more frequent wakeups on lightly loaded systems.",
+          "Disabling it (off) can significantly increase tail latency on keep‑alive/SSL/WebSocket and unbuffered proxy connections.",
+          "If combined with excessive unbuffered small writes, can exacerbate packetization and buffer pressure."
+        ],
+        "confidence": "high"
+      }
+    },
+    "serverCache": {
+      "name": "serverCache",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "serverCache",
+        "proposed": 1,
+        "reason": "Leverage ~1 GiB cache budget to reduce upstream hits and improve hit-ratio latency."
+      },
+      "queries": [
+        "site:nginx.org ssl_ciphers TLSv1.3 AES-GCM configuration",
+        "site:nginx.org ssl_session_cache ssl_session_tickets ssl_session_timeout performance",
+        "site:nginx.org/en/docs/http/ngx_http_proxy_module.html proxy_cache_path keys_zone max_size"
+      ],
+      "summary": {
+        "name": "serverCache",
+        "category": "recommended",
+        "summary": "Enable and tune NGINX upstream response caching (proxy_cache) to utilize ~1 GiB on-disk cache for higher hit ratio, lower tail latency, reduced upstream load, and improved resilience.",
+        "guidance": "Implement with proxy_cache_path and proxy_cache. Key recommendations for a ~1 GiB budget in a high-performance profile:\n- Define the cache path on fast local storage (e.g., SSD) and distribute files with directory levels; size the shared-memory index (keys_zone) generously and cap on-disk data with max_size:\n  - proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=servercache:64m–128m max_size=1g inactive=1h–24h use_temp_path=off\n  - Note: keys_zone controls in-memory index size only; it does not limit on-disk cache. Use max_size to cap disk usage (docs).\n- Smooth startup and avoid I/O bursts by throttling cache loader (docs):\n  - loader_threshold=300, loader_files=200, loader_sleep=50 (tune per disk speed/latency budget).\n- Enable cache for the desired scope and improve hit ratio/robustness:\n  - proxy_cache servercache\n  - proxy_cache_min_uses 2 (avoid caching one-off misses)\n  - proxy_cache_valid 200 206 301 302 10m; 404 1m (adjust to content freshness)\n  - proxy_cache_use_stale updating error timeout invalid_header http_500 http_502 http_503 http_504\n  - proxy_cache_background_update on; proxy_cache_revalidate on (favor conditional revalidation to cut upstream CPU/bandwidth)\n  - proxy_cache_lock on; proxy_cache_lock_timeout 5s (prevent thundering herd)\n- Safety and correctness (avoid caching private or variant-specific content):\n  - Set cache key and Vary headers appropriately; ensure Accept-Encoding/Language are considered when relevant\n  - proxy_no_cache and proxy_cache_bypass for Authorization, session cookies, and Cache-Control: no-cache requests\n- Monitor and tune:\n  - Log $upstream_cache_status to validate hit ratio\n  - Watch disk space/inodes and SHM usage; increase keys_zone if you see “no memory in cache keys zone”\n  - Keep cache on a filesystem with sufficient inodes and consider noatime to reduce writes\nResult: fewer upstream hits, lower median/99th latency, better resilience during upstream issues, and reduced energy per request by serving from local storage when safe.",
+        "risks": [
+          "Incorrect caching of authenticated/personalized responses (privacy/compliance issues) if bypass rules or Vary are misconfigured",
+          "Serving stale or poisoned content due to weak cache key selection or insufficient validation",
+          "Disk space or inode exhaustion if max_size/inactive are not tuned, causing eviction storms or broader system impact",
+          "Startup I/O spikes and latency if cache loader is not throttled (loader_* not tuned)",
+          "Shared-memory zone (keys_zone) too small, leading to allocation errors and cache disablement",
+          "Cache stampede under load if proxy_cache_lock is disabled or timeouts are too low",
+          "Increased SSD wear and background I/O if cache churn is high or levels are poorly chosen"
+        ],
+        "confidence": "medium"
+      }
+    },
+    "compression": {
+      "name": "compression",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "compression",
+        "proposed": 0,
+        "reason": "Prioritize throughput and CPU headroom under high load; avoid extra CPU cycles for HTTP compression."
+      },
+      "queries": [
+        "site:nginx.org/en/docs/http/ngx_http_gzip_module.html gzip configuration performance"
+      ],
+      "summary": {
+        "name": "compression",
+        "category": "recommended",
+        "summary": "Controls HTTP response compression (e.g., gzip/Brotli) in NGINX. Disabling on-the-fly compression can increase peak throughput and preserve CPU headroom under heavy load; use precompressed assets where needed.",
+        "guidance": "For a high-performance profile prioritizing CPU headroom, disable dynamic compression for responses: set gzip off and disable any Brotli module if present. Prefer serving precompressed static assets (e.g., .gz or .br files) via static delivery modules or a CDN, and limit compression to text types only if you must enable it. If enabling later, keep gzip_comp_level low (1–3), set gzip_min_length to avoid tiny responses, and restrict gzip_types to text/*, application/json, application/javascript, and CSS to prevent wasting CPU on already-compressed formats. Align proxy behavior to avoid unnecessary (de)compression: do not enable gunzip unless required for legacy clients, and ensure upstreams and NGINX are not both compressing the same payload. Monitor CPU utilization per worker, response size distribution, and egress bandwidth; if network becomes the bottleneck, consider re-enabling light compression for large text responses while keeping static precompression for assets. This approach improves robustness under load and may reduce server-side energy use by avoiding CPU-intensive compression, though it can increase network I/O.",
+        "risks": [
+          "Higher bandwidth usage and egress costs due to larger responses",
+          "Slower delivery for large text responses on constrained client networks",
+          "Potential network interface saturation under peak traffic",
+          "Upstream/edge mismatch causing double work or inconsistent compression if not coordinated",
+          "Possible regressions in perceived performance metrics for text-heavy pages (e.g., LCP on slow networks)"
+        ],
+        "confidence": "low"
+      }
+    },
+    "noCompression": {
+      "name": "noCompression",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "noCompression",
+        "proposed": 1,
+        "reason": "Explicitly disable HTTP compression to save CPU cycles and maximize RPS."
+      },
+      "queries": [
+        "site:nginx.org/en/docs/http/ngx_http_gzip_module.html gzip configuration performance"
+      ],
+      "summary": {
+        "name": "noCompression",
+        "category": "recommended",
+        "summary": "Disables dynamic HTTP response compression (e.g., gzip/brotli) in NGINX to reduce CPU work per request and increase peak RPS, trading higher bandwidth usage for lower server-side CPU load.",
+        "guidance": "For NGINX, disable compression globally in http{} unless you need selective behavior: set `gzip off;` and, if the Brotli module is present, `brotli off;`. Also ensure `gzip_static off;` if you do not want to serve precompressed files. Audit server{}, location{} blocks for overrides. If acting as a reverse proxy, upstream-compressed responses will pass through without NGINX CPU cost; to forcefully disable end-to-end compression, add `proxy_set_header Accept-Encoding \"\";` (be aware of bandwidth impact). Validate with curl -I to confirm no Content-Encoding. Monitor CPU utilization, NIC utilization, RPS, p95 latency, and egress costs after changes. If bandwidth is constrained or clients are on slow networks, consider selectively enabling compression only for large text MIME types or using `gzip_static on;` with precompressed assets to keep CPU low while saving bandwidth.",
+        "risks": [
+          "Higher outbound bandwidth usage and potential egress cost increases.",
+          "Worse performance for clients on slow or high-latency networks due to larger payloads.",
+          "Possible NIC saturation under load, causing retransmits and reduced throughput.",
+          "Cache footprint increases (larger objects reduce effective cache capacity).",
+          "If enforced end-to-end (e.g., clearing Accept-Encoding), upstream and CDN bandwidth may also rise, impacting costs."
+        ],
+        "confidence": "low"
+      }
+    }
+  }
+}

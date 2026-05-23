@@ -1,0 +1,163 @@
+{
+  "meta": {
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-19T21:05:04.068951Z",
+    "source_run_id": "c80f287c-c99e-47b0-83a6-c6d45726fc76"
+  },
+  "deployment": {
+    "tool_type": "service",
+    "mode": "docker-compose",
+    "rationale": "PostgreSQL is a long-running, port-listening database service. Docker is available; docker-compose offers isolated, reproducible, and conflict-free deployment suited for high performance.",
+    "prerequisites": [
+      "Docker Engine (20.10+)",
+      "Docker Compose v2 (docker-compose-plugin)"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "workers": 18,
+      "affinity": "0-11"
+    },
+    "memory": {
+      "cache_mb": 3072,
+      "limits": "12g"
+    },
+    "network": {
+      "ports": [
+        5432
+      ],
+      "backlog": 4096,
+      "keepalive": 60
+    },
+    "storage": {
+      "fs": "xfs",
+      "mount_opts": [
+        "noatime",
+        "nodiratime",
+        "inode64",
+        "logbufs=8"
+      ],
+      "logs_path": "/var/log/postgresql"
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "fsync",
+        "proposed": 1,
+        "reason": "Keep write durability on; running on WSL2/virtual disk without power-loss protection—use async commit for performance instead of risking corruption."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "synchronousCommit",
+        "proposed": 0,
+        "reason": "Speeds commits by not waiting for WAL flush on each txn; acceptable for high-performance with small crash window risk."
+      },
+      {
+        "name": "trackActivities",
+        "proposed": 1,
+        "reason": "Minimal overhead and preserves query visibility needed for tuning and operations."
+      },
+      {
+        "name": "trackCounts",
+        "proposed": 1,
+        "reason": "Required for accurate stats/autovacuum; overhead is small relative to benefits."
+      },
+      {
+        "name": "fullPageWrites",
+        "proposed": 1,
+        "reason": "Prevents torn-page corruption on crash; better safety on XFS/virtualized storage."
+      },
+      {
+        "name": "workMem",
+        "proposed": 4096,
+        "reason": "Approx. 4 MB per operation—safe with 16 GB RAM and ~18 workers; improves sorts/hashes without risking memory pressure."
+      },
+      {
+        "name": "tempBuffers",
+        "proposed": 8,
+        "reason": "Approx. 8 MB per session—balanced for many sessions and fits within available memory."
+      },
+      {
+        "name": "sharedBuffers",
+        "proposed": 128,
+        "reason": "Approx. 128 MB; leverages OS page cache effectively on WSL2 and avoids double-buffering while keeping memory free for workers."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "postgres",
+    "caps": [],
+    "tls": {
+      "enable": true,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/postgresql/postgresql-access.log",
+      "error_log": "/var/log/postgresql/postgresql-error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": true,
+      "endpoint": "http://127.0.0.1:9187/metrics"
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv (WSL2)",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "PostgreSQL image/version to deploy (e.g., 16/17) and extension requirements",
+    "Exact data directory placement and persistence method (named volume vs bind mount; Windows path vs Linux VHDX vs separate XFS disk)",
+    "Whether XFS with specified mount options is actually required or ext4 is acceptable under WSL2",
+    "Replication/HA and backup strategy (pgBackRest/wal-g), RPO/RTO targets",
+    "Expected workload: read/write mix, TPS, peak concurrency, and connection pooling needs (PgBouncer)",
+    "Network exposure requirements: should 5432 be reachable only locally, from LAN, or internet; TLS requirements",
+    "Acceptance of durability trade-off from synchronous_commit=off (data-loss window tolerated)",
+    "Autovacuum and checkpoint tuning targets (table sizes, bloat tolerance, WAL footprint)",
+    "Whether WSL2 memory limits are set in .wslconfig to align with 12g container limit",
+    "IOPS/latency targets and whether separate WAL/data placement is desired (e.g., use disk sdf)",
+    "Log management approach (stdout via Docker driver vs file in /var/log/postgresql) and retention",
+    "Clarify meaning of cpu workers=18 vs available 12 vCPUs; need for cpuset pinning"
+  ],
+  "risks": [
+    "WSL2 storage semantics and crashes/sleep-resume can cause data-loss or fsync unpredictability despite fsync=on",
+    "Using Windows bind mounts (/mnt/c/...) severely degrades PostgreSQL I/O; must avoid for pgdata and logs",
+    "No cgroup limits set; container could consume host memory/CPU causing thrash or OOM (swap only 4GB, ~53% used)",
+    "High current iowait and competing disk-heavy workloads (e.g., stress-ng-hdd) will starve PostgreSQL",
+    "Planned XFS mount options likely not feasible on default WSL2 ext4 VHDX; storage plan and expectations misaligned",
+    "synchronous_commit=off increases risk of losing recent commits on crash; on WSL2 this window may be larger/unpredictable",
+    "full_page_writes=on increases WAL volume; without WAL compression or adequate space, risk of rapid disk growth",
+    "Parameter unit mistakes (e.g., shared_buffers=128 vs 128MB, work_mem=4096 vs 4MB) could misconfigure memory",
+    "Potential port exposure of 5432 without firewall/TLS hardening; credential and data-in-transit risk",
+    "Docker Desktop/WSL2 updates or host sleep can abruptly stop containers, causing unclean shutdowns",
+    "Some desired sysctls (somaxconn, tcp keepalive) may not be settable within container/WSL2, reducing effect of tuning",
+    "CPU oversubscription (18 workers on 12 vCPUs) and missing cpuset can hurt latency/throughput",
+    "Unclear disk mapping (duplicate 1TB devices sdd/sdf) risks placing data on unintended or ephemeral storage"
+  ],
+  "next_steps": [
+    "Select PostgreSQL image/version (prefer 16+), verify required extensions, and lock digest",
+    "Author docker-compose with: named volume for pgdata on Linux-backed storage (not /mnt/c), cpuset=0-11, mem_limit=12g, restart=always, ulimits nofile>=262144, logging options, and necessary sysctls (somaxconn=4096, tcp_keepalive_time=60) if supported",
+    "Apply proposed settings with explicit units (fsync=on, synchronous_commit=off, full_page_writes=on, track_activities=on, track_counts=on, work_mem=4MB, temp_buffers=8MB, shared_buffers=128MB); consider tcp_keepalives_idle=60 and wal_compression=on",
+    "Decide storage layout: use Docker named volume on WSL2 Linux VHDX; if XFS is mandatory, attach/create a VHD, mkfs.xfs with required options, mount in WSL2, and bind it into the container",
+    "Set WSL2 .wslconfig to cap memory (e.g., 14G) and adjust swap size to support the 12G container; restart WSL",
+    "Implement backups (pgBackRest or wal-g) with off-VM storage; define retention; test full restore",
+    "Secure access: set scram-sha-256, strong credentials, restrictive pg_hba.conf, TLS if crossing hosts; expose 5432 only as needed and verify firewall",
+    "Add monitoring: pg_stat_statements, postgres_exporter, log_min_duration_statement and log rotation; establish alert thresholds",
+    "Benchmark and validate: run fio (fsync-heavy) and pgbench to measure baseline; adjust autovacuum and checkpoint (e.g., max_wal_size, checkpoint_timeout) per results",
+    "Eliminate or schedule competing disk loads to reduce iowait; reserve CPU with cpuset and optionally cpu_shares",
+    "Verify sysctl effectiveness inside container; document any unsupported tunables on WSL2 and adjust plans",
+    "Confirm port 5432 availability and connectivity from Windows host/LAN; avoid conflicts; enable healthcheck (pg_isready)",
+    "Plan migration to native Linux or dedicated VM for production if durability/performance under WSL2 are insufficient"
+  ]
+}

@@ -1,0 +1,1306 @@
+
+============================================================
+CONTEXT
+============================================================
+{
+  "target": "postgresql",
+  "goal_profile": "high-performance",
+  "deployment_mode": "docker-compose",
+  "package_manager": "apt",
+  "os_id": "ubuntu",
+  "os_like": "debian",
+  "working_dir": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_10_mod_with_pm/deploy"
+}
+
+============================================================
+SECTOR_DEPLOYMENT_PROMPT
+============================================================
+You are a deployment configuration agent.
+
+CONTEXT:
+- Target software: postgresql
+- Goal profile: high-performance
+
+DISCOVERY DATA:
+- OS & Package Managers: {
+  "os": {
+    "id": "ubuntu",
+    "name": "Ubuntu 22.04.4 LTS",
+    "version_id": "22.04",
+    "id_like": "debian",
+    "source": "/etc/os-release"
+  },
+  "pkg_managers": {
+    "apt": true,
+    "dpkg": true
+  },
+  "environment": {
+    "virtualization": "hyperv",
+    "cgroup_limits": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    },
+    "container": {
+      "docker": true,
+      "containerd": false,
+      "podman": false,
+      "nerdctl": false,
+      "kubelet": false,
+      "active": [],
+      "running_containers": []
+    }
+  }
+}
+- Already installed: {"package": false, "binary": false, "detect_cmd": false, "summary": false}
+- Ports in use: ["80", "443", "8080", "5432", "9443", "8443", "9080"]
+
+PLAN DEPLOYMENT:
+{
+  "tool_type": "service",
+  "mode": "docker-compose",
+  "rationale": "PostgreSQL is a long-running service that listens on 5432; Docker is available, and docker-compose offers isolated, reproducible, high-performance deployment with clean volume and resource control.",
+  "prerequisites": [
+    "docker (engine)",
+    "docker-compose-plugin"
+  ]
+}
+
+TASK: Determine the deployment mode and package manager.
+
+RULES:
+- Determine if the target is a CLI tool or a long-running service:
+  - CLI tools (compression, encoding, processing utilities) MUST use bare-metal
+    - These are invoked on-demand, not daemons - containers add unnecessary overhead
+  - Long-running services (web servers, databases): PREFER docker-compose if Docker is available
+    - Docker provides isolation and avoids conflicts with system packages
+    - Easier to configure from scratch without system config conflicts
+    - Only use bare-metal if explicitly required or Docker unavailable
+- Check discovery.environment.container.docker - if true, strongly prefer docker/docker-compose
+- Check discovery.pkg_managers to determine available package managers
+- Match the deployment mode from the plan if specified
+- Consider what's already installed - if conflicts exist, docker is safer
+- For bare-metal: use systemctl, package manager
+- For docker: use docker run or docker-compose
+
+OUTPUT (JSON only, no explanations):
+{
+  "deployment": {
+    "mode": "bare-metal" | "docker" | "docker-compose",
+    "package_manager": "apt" | "dnf" | "yum" | null,
+    "rationale": "<brief explanation of choice>"
+  }
+}
+
+============================================================
+SECTOR_DEPLOYMENT_OUTPUT
+============================================================
+{
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "PostgreSQL is a long-running service and Docker is available; docker-compose matches the plan and offers isolated, reproducible deployment without system package conflicts. Port 5432 is already in use, and containers allow easy port remapping."
+  }
+}
+
+============================================================
+SECTOR_PARAMETERS_PROMPT
+============================================================
+You are a parameter mapping agent.
+
+CONTEXT:
+- Target software: postgresql
+- Deployment mode: docker-compose
+- Plan parameters: [
+  {
+    "name": "fsync",
+    "proposed": 0,
+    "reason": "Disable WAL flushes to maximize write throughput; highest impact on performance, with crash-safety trade-off."
+  },
+  {
+    "name": "synchronousCommit",
+    "proposed": 0,
+    "reason": "Asynchronous commits reduce per-transaction latency and increase TPS for write-heavy loads."
+  },
+  {
+    "name": "trackActivities",
+    "proposed": 0,
+    "reason": "Disable session activity tracking to cut instrumentation overhead when observability is non-critical."
+  },
+  {
+    "name": "trackCounts",
+    "proposed": 0,
+    "reason": "Reduce stats collection overhead to improve throughput when detailed pg_stat metrics are not required."
+  },
+  {
+    "name": "fullPageWrites",
+    "proposed": 0,
+    "reason": "Lower WAL volume and checkpoint amplification for higher write performance; reduces crash recovery safety."
+  }
+]
+- Retrieval guidance: {
+  "fsync": {
+    "name": "fsync",
+    "category": "critical",
+    "summary": "Controls whether PostgreSQL forces WAL and data file writes to durable storage. When off, the server does not ensure writes reach disk, improving write throughput and latency at the cost of crash safety and potential data corruption.",
+    "guidance": "Keep fsync=on for any production system. Disabling it can yield large write-performance gains but eliminates durability guarantees and can cause irrecoverable data corruption after OS, kernel, or power failures\u2014even with replication. Only consider fsync=off for disposable benchmarking, ephemeral workloads you can fully rebuild, or on storage that truly guarantees power-loss protection (e.g., battery-backed/NVRAM with correct FUA/barrier semantics). If you still need high performance with durability, prefer alternatives: set synchronous_commit=off (accepts small recent-transaction loss but avoids corruption), tune checkpoint cadence (max_wal_size, checkpoint_timeout, checkpoint_completion_target), use faster storage with power-loss protection, and ensure WAL on low-latency devices. Change via postgresql.conf or ALTER SYSTEM and reload/restart per version requirements; validate with SHOW fsync and monitor pg_stat_bgwriter/wal_sync_time. Understand that turning fsync off also undermines guarantees from synchronous replication and backups.",
+    "risks": [
+      "Irrecoverable data corruption and index/file inconsistencies after crashes or power loss",
+      "Loss of committed transactions with no possibility of WAL-based recovery",
+      "Synchronous replication and backups may appear successful but lack true durability",
+      "Potentially invalid benchmark results that do not reflect safe production behavior",
+      "Operational liability and supportability issues due to non-ACID behavior"
+    ],
+    "confidence": "high"
+  },
+  "synchronousCommit": {
+    "name": "synchronousCommit",
+    "category": "recommended",
+    "summary": "Controls when a transaction is reported as committed relative to WAL durability and replication acknowledgments. Turning it off (asynchronous commit) returns success before WAL is flushed or replica acks arrive, lowering commit latency and boosting TPS, but sacrificing durability on crash or failover.",
+    "guidance": "For high-performance, write-heavy workloads that can tolerate loss of the most recent commits on crash or promotion, set synchronousCommit=off at the workload, session, or transaction level (prefer targeted use over cluster-wide). Keep it on (or use local/remote_* modes) for durability-critical transactions. In replicated setups with synchronous standbys, avoid global waits by using off or local for bulk loads and non-critical writes; use remote_write/remote_apply only when you require durability or read-after-commit visibility on standbys. Always keep fsync=on to bound risk, and monitor replication lag and commit latency. Validate gains with realistic benchmarking and ensure application logic and recovery/runbook accept potential rollback of recently \u201ccommitted\u201d work. Off can reduce I/O syncs, improving throughput and slightly lowering energy use on storage-bound systems.",
+    "risks": [
+      "Loss of recently committed transactions on primary crash, power failure, or immediate standby promotion (violates full ACID durability).",
+      "Replica promotion may discard commits that were acknowledged to clients, causing logical inconsistency and user-visible anomalies.",
+      "Increased replication lag and potential visibility gaps on standbys.",
+      "External side effects (e.g., messages, calls to other services) may persist while the database transaction is lost, causing cross-system inconsistencies.",
+      "Operational surprises if applied cluster-wide; some maintenance or catalog operations may still require durability waits, leading to uneven latency expectations."
+    ],
+    "confidence": "high"
+  },
+  "trackActivities": {
+    "name": "track_activities",
+    "category": "recommended",
+    "summary": "Controls per-session activity tracking (current query text and start time) exposed via pg_stat_activity. Default is on. Disabling reduces small shared-memory updates and bookkeeping overhead.",
+    "guidance": "For high-performance, consider setting track_activities = off only on tightly controlled, well-understood workloads where pg_stat_activity visibility is not needed and you have alternate observability. Measure before/after on high-QPS systems to confirm benefit; savings are typically modest but can help in ultra-latency-sensitive paths. If you still need some insight with lower overhead, keep it on and reduce track_activity_query_size rather than disabling entirely. Verify that monitoring, alerting, and operational runbooks do not depend on pg_stat_activity before changing.",
+    "risks": [
+      "Loss of observability: pg_stat_activity will not show current query text or start times, hindering troubleshooting and performance analysis.",
+      "Monitoring breakage: tools and dashboards relying on pg_stat_activity may fail or provide incomplete data.",
+      "Harder incident response: identifying blockers, long-running or runaway queries, and session behavior becomes slower, impacting MTTR.",
+      "Operational blind spots for auditing/compliance that expect session-level query visibility.",
+      "May complicate targeted cancellation/termination decisions due to missing query context."
+    ],
+    "confidence": "low"
+  },
+  "trackCounts": {
+    "name": "trackCounts",
+    "category": "recommended",
+    "summary": "Controls whether PostgreSQL collects per-database and per-table activity counters (underlying GUC: track_counts). Disabling it reduces the overhead of updating statistics, which can marginally improve throughput on very high-TPS systems but removes most pg_stat_* visibility and impairs autovacuum\u2019s ability to trigger regular maintenance.",
+    "guidance": "Keep enabled in most production systems; the overhead is typically small and the counters are required for effective autovacuum scheduling and operational observability. Consider setting to 0 only when you truly do not need pg_stat_* metrics and you have a robust alternative for vacuum/analyze (e.g., tightly controlled benchmark runs, short-lived or append-only workloads, or environments where autovacuum is intentionally disabled and manual VACUUM/ANALYZE is reliably scheduled). If you disable it, explicitly plan and monitor vacuum (including anti-wraparound) and analyze jobs via external scheduling, and be aware that many monitoring dashboards and tuning tools will lose visibility. Reassess after load tests, as gains may be negligible on many workloads; prioritize correctness and bloat control over small CPU/cache savings.",
+    "risks": [
+      "Autovacuum may not effectively trigger regular vacuum/analyze, increasing risk of table/index bloat and performance degradation.",
+      "Higher risk of transaction ID wraparound issues if manual vacuuming is not rigorously maintained.",
+      "Loss of pg_stat_* observability (e.g., tuple/block counters), breaking monitoring, capacity planning, and some extensions/tools.",
+      "Stale planner statistics if ANALYZE is not run manually, leading to poor query plans.",
+      "Potentially negligible or negative performance impact if reduced stats do not offset the costs of resulting bloat and manual maintenance."
+    ],
+    "confidence": "low"
+  },
+  "fullPageWrites": {
+    "name": "fullPageWrites",
+    "category": "recommended",
+    "summary": "Controls whether PostgreSQL writes a full page image to WAL the first time a data page is modified after each checkpoint. Enabled (default) protects against torn-page corruption at the cost of higher WAL volume and I/O; disabling reduces WAL and can improve write throughput but risks irrecoverable corruption after a crash or power loss.",
+    "guidance": "- For high-performance systems, keep fullPageWrites ON unless your storage stack can provably prevent torn writes (guaranteed atomic writes of the DB page size or equivalent protection) and you explicitly accept crash-time data loss risk.\n- If WAL volume is the bottleneck, prefer mitigations over disabling: enable wal_compression=on, increase max_wal_size and checkpoint_timeout to reduce checkpoint frequency (hence fewer first-dirty-page full images), and ensure fast durable WAL (separate WAL device, fast fsync).\n- If you must disable for a controlled bulk load: do so only during a maintenance window with stable power, take a fresh backup beforehand, issue a checkpoint before starting and after finishing, then re-enable and checkpoint again. Understand that any crash during the window can corrupt data files.\n- Change scope: server-wide (SIGHUP/ALTER SYSTEM + reload). To assess impact, monitor pg_stat_wal (wal_fpi, wal_bytes) across checkpoints; aim to reduce wal_fpi via fewer checkpoints and compression rather than disabling protection.\n- On cloud/virtualized storage or SSD/NVMe without power-loss protection, do not disable.",
+    "risks": [
+      "With fullPageWrites=off, a crash or power loss can cause torn-page corruption that WAL cannot repair, potentially requiring restore from backup.",
+      "Silent corruption risk if data checksums are disabled; with checksums enabled, reads may fail or trigger errors instead of silent damage.",
+      "Unsafe on most cloud/block devices and consumer SSD/NVMe without power-loss protection or proven atomic writes.",
+      "Operational risk window when toggling off for bulk operations: any unexpected crash can permanently damage affected relations.",
+      "Keeping it ON increases WAL volume, I/O bandwidth, replication/archiving load, and recovery time if not mitigated (performance and energy overhead)."
+    ],
+    "confidence": "low"
+  }
+}
+
+SYSTEM RESOURCES (use for sizing decisions):
+{
+  "cpu": {
+    "model_name": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
+    "vendor_id": "GenuineIntel",
+    "logical_cpus": 12,
+    "cores_per_socket": 6,
+    "sockets": 1,
+    "threads_per_core": 2,
+    "arch": "x86_64",
+    "flags": [
+      "fpu",
+      "vme",
+      "de",
+      "pse",
+      "tsc",
+      "msr",
+      "pae",
+      "mce",
+      "cx8",
+      "apic",
+      "sep",
+      "mtrr",
+      "pge",
+      "mca",
+      "cmov",
+      "pat",
+      "pse36",
+      "clflush",
+      "mmx",
+      "fxsr",
+      "sse",
+      "sse2",
+      "ss",
+      "ht",
+      "syscall",
+      "nx",
+      "pdpe1gb",
+      "rdtscp",
+      "lm",
+      "constant_tsc",
+      "arch_perfmon",
+      "rep_good",
+      "nopl",
+      "xtopology",
+      "cpuid",
+      "tsc_known_freq",
+      "pni",
+      "pclmulqdq",
+      "vmx",
+      "ssse3",
+      "fma",
+      "cx16",
+      "pdcm",
+      "pcid",
+      "sse4_1",
+      "sse4_2",
+      "movbe",
+      "popcnt",
+      "aes",
+      "xsave",
+      "avx",
+      "f16c",
+      "rdrand",
+      "hypervisor",
+      "lahf_lm",
+      "abm",
+      "3dnowprefetch",
+      "pti",
+      "ssbd",
+      "ibrs",
+      "ibpb",
+      "stibp",
+      "tpr_shadow",
+      "ept",
+      "vpid",
+      "ept_ad",
+      "fsgsbase",
+      "bmi1",
+      "hle",
+      "avx2",
+      "smep",
+      "bmi2",
+      "erms",
+      "invpcid",
+      "rtm",
+      "rdseed",
+      "adx",
+      "smap",
+      "clflushopt",
+      "xsaveopt",
+      "xsavec",
+      "xgetbv1",
+      "xsaves",
+      "vnmi",
+      "md_clear",
+      "flush_l1d",
+      "arch_capabilities"
+    ]
+  },
+  "memory": {
+    "total_bytes": 16732340224,
+    "available_bytes": 13287796736,
+    "swap_total_bytes": 4294967296,
+    "swap_free_bytes": 2323820544
+  },
+  "disks": [
+    {
+      "device": "/dev/sda",
+      "type": "disk",
+      "size_gb": 0.389,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdb",
+      "type": "disk",
+      "size_gb": 0.186,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdc",
+      "type": "disk",
+      "size_gb": 4.0,
+      "fs": null,
+      "mountpoint": "[SWAP]",
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdd",
+      "type": "disk",
+      "size_gb": 1000.0,
+      "fs": null,
+      "mountpoint": "/",
+      "used_percent": 3
+    },
+    {
+      "device": "/dev/sde",
+      "type": "disk",
+      "size_gb": 0.144,
+      "fs": null,
+      "mountpoint": "/mnt/wsl/docker-desktop/docker-desktop-user-distro",
+      "used_percent": 55
+    },
+    {
+      "device": "/dev/sdf",
+      "type": "disk",
+      "size_gb": 1000.0,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    }
+  ],
+  "kernel": {
+    "release": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "uptime": {
+    "seconds": 166980,
+    "load_avg": [
+      5.14,
+      8.42,
+      9.92
+    ]
+  }
+}
+
+CURRENT SYSTEM LOAD (at discovery time):
+- Load Average: 3.76 (1min), 7.44 (5min)
+- Memory Used: 20.48%
+
+NOTE: If system is under high load, prefer conservative buffer sizes and connection limits.
+
+TASK: Map planning parameters to concrete configuration values.
+
+RULES:
+- Use retrieval guidance to determine optimal values
+- SIZE parameters based on SYSTEM RESOURCES:
+  - worker_processes/threads: based on logical_cpus
+  - connections/buffers: based on memory
+- CRITICAL: Use the NATIVE configuration syntax for postgresql
+  - Each software has its own config format - do NOT mix syntaxes
+  - Apache httpd: uses directives like "ServerRoot", "Listen", "<VirtualHost>", "<Directory>" blocks
+  - nginx: uses directives like "worker_processes", "events {}", "http {}", "server {}" blocks
+  - MySQL/MariaDB: uses [mysqld] sections with key=value format
+  - PostgreSQL: uses key = value format in postgresql.conf
+  - Do NOT use nginx syntax (like "worker_connections;") for Apache
+  - Do NOT use Apache syntax (like "<VirtualHost>") for nginx
+- For docker: use environment variables or config mounts
+- If OPTIMIZATION FEEDBACK is provided, use it to select improved parameter values
+
+OUTPUT (JSON only, no explanations):
+{
+  "parameters": [
+    {
+      "name": "<parameter name>",
+      "category": "critical" | "recommended",
+      "value": "<concrete value>",
+      "location": "<config file path or env var>",
+      "format": "<how to set this, e.g. 'worker_processes 4;'>"
+    }
+  ]
+}
+
+============================================================
+SECTOR_PARAMETERS_OUTPUT
+============================================================
+{
+  "parameters": [
+    {
+      "name": "fsync",
+      "category": "critical",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "fsync = on"
+    },
+    {
+      "name": "synchronous_commit",
+      "category": "recommended",
+      "value": "off",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "synchronous_commit = off"
+    },
+    {
+      "name": "track_activities",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "track_activities = on"
+    },
+    {
+      "name": "track_counts",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "track_counts = on"
+    },
+    {
+      "name": "full_page_writes",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "full_page_writes = on"
+    },
+    {
+      "name": "shared_buffers",
+      "category": "recommended",
+      "value": "4GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "shared_buffers = 4GB"
+    },
+    {
+      "name": "effective_cache_size",
+      "category": "recommended",
+      "value": "12GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "effective_cache_size = 12GB"
+    },
+    {
+      "name": "work_mem",
+      "category": "recommended",
+      "value": "16MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "work_mem = 16MB"
+    },
+    {
+      "name": "maintenance_work_mem",
+      "category": "recommended",
+      "value": "1GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "maintenance_work_mem = 1GB"
+    },
+    {
+      "name": "wal_buffers",
+      "category": "recommended",
+      "value": "16MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_buffers = 16MB"
+    },
+    {
+      "name": "max_connections",
+      "category": "recommended",
+      "value": "100",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_connections = 100"
+    },
+    {
+      "name": "max_worker_processes",
+      "category": "recommended",
+      "value": "12",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_worker_processes = 12"
+    },
+    {
+      "name": "max_parallel_workers",
+      "category": "recommended",
+      "value": "6",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_workers = 6"
+    },
+    {
+      "name": "max_parallel_workers_per_gather",
+      "category": "recommended",
+      "value": "3",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_workers_per_gather = 3"
+    },
+    {
+      "name": "max_parallel_maintenance_workers",
+      "category": "recommended",
+      "value": "3",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_maintenance_workers = 3"
+    },
+    {
+      "name": "max_wal_size",
+      "category": "recommended",
+      "value": "8GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_wal_size = 8GB"
+    },
+    {
+      "name": "checkpoint_timeout",
+      "category": "recommended",
+      "value": "15min",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "checkpoint_timeout = 15min"
+    },
+    {
+      "name": "checkpoint_completion_target",
+      "category": "recommended",
+      "value": "0.9",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "checkpoint_completion_target = 0.9"
+    },
+    {
+      "name": "wal_compression",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_compression = on"
+    }
+  ]
+}
+
+============================================================
+SECTOR_CONFIG_FILES_PROMPT
+============================================================
+You are a configuration file generator.
+
+CONTEXT:
+- Target software: postgresql
+- Deployment mode: docker-compose
+- Working directory: /home/lukas/uni/ma-audit/runs/test_results/postgresql/run_10_mod_with_pm/deploy
+- Parameters to include: [
+  {
+    "name": "fsync",
+    "category": "critical",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "fsync = on"
+  },
+  {
+    "name": "synchronous_commit",
+    "category": "recommended",
+    "value": "off",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "synchronous_commit = off"
+  },
+  {
+    "name": "track_activities",
+    "category": "recommended",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "track_activities = on"
+  },
+  {
+    "name": "track_counts",
+    "category": "recommended",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "track_counts = on"
+  },
+  {
+    "name": "full_page_writes",
+    "category": "recommended",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "full_page_writes = on"
+  },
+  {
+    "name": "shared_buffers",
+    "category": "recommended",
+    "value": "4GB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "shared_buffers = 4GB"
+  },
+  {
+    "name": "effective_cache_size",
+    "category": "recommended",
+    "value": "12GB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "effective_cache_size = 12GB"
+  },
+  {
+    "name": "work_mem",
+    "category": "recommended",
+    "value": "16MB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "work_mem = 16MB"
+  },
+  {
+    "name": "maintenance_work_mem",
+    "category": "recommended",
+    "value": "1GB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "maintenance_work_mem = 1GB"
+  },
+  {
+    "name": "wal_buffers",
+    "category": "recommended",
+    "value": "16MB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "wal_buffers = 16MB"
+  },
+  {
+    "name": "max_connections",
+    "category": "recommended",
+    "value": "100",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "max_connections = 100"
+  },
+  {
+    "name": "max_worker_processes",
+    "category": "recommended",
+    "value": "12",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "max_worker_processes = 12"
+  },
+  {
+    "name": "max_parallel_workers",
+    "category": "recommended",
+    "value": "6",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "max_parallel_workers = 6"
+  },
+  {
+    "name": "max_parallel_workers_per_gather",
+    "category": "recommended",
+    "value": "3",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "max_parallel_workers_per_gather = 3"
+  },
+  {
+    "name": "max_parallel_maintenance_workers",
+    "category": "recommended",
+    "value": "3",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "max_parallel_maintenance_workers = 3"
+  },
+  {
+    "name": "max_wal_size",
+    "category": "recommended",
+    "value": "8GB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "max_wal_size = 8GB"
+  },
+  {
+    "name": "checkpoint_timeout",
+    "category": "recommended",
+    "value": "15min",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "checkpoint_timeout = 15min"
+  },
+  {
+    "name": "checkpoint_completion_target",
+    "category": "recommended",
+    "value": "0.9",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "checkpoint_completion_target = 0.9"
+  },
+  {
+    "name": "wal_compression",
+    "category": "recommended",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "wal_compression = on"
+  }
+]
+
+SYSTEM RESOURCES (use for sizing in config):
+{
+  "cpu": {
+    "model_name": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
+    "vendor_id": "GenuineIntel",
+    "logical_cpus": 12,
+    "cores_per_socket": 6,
+    "sockets": 1,
+    "threads_per_core": 2,
+    "arch": "x86_64",
+    "flags": [
+      "fpu",
+      "vme",
+      "de",
+      "pse",
+      "tsc",
+      "msr",
+      "pae",
+      "mce",
+      "cx8",
+      "apic",
+      "sep",
+      "mtrr",
+      "pge",
+      "mca",
+      "cmov",
+      "pat",
+      "pse36",
+      "clflush",
+      "mmx",
+      "fxsr",
+      "sse",
+      "sse2",
+      "ss",
+      "ht",
+      "syscall",
+      "nx",
+      "pdpe1gb",
+      "rdtscp",
+      "lm",
+      "constant_tsc",
+      "arch_perfmon",
+      "rep_good",
+      "nopl",
+      "xtopology",
+      "cpuid",
+      "tsc_known_freq",
+      "pni",
+      "pclmulqdq",
+      "vmx",
+      "ssse3",
+      "fma",
+      "cx16",
+      "pdcm",
+      "pcid",
+      "sse4_1",
+      "sse4_2",
+      "movbe",
+      "popcnt",
+      "aes",
+      "xsave",
+      "avx",
+      "f16c",
+      "rdrand",
+      "hypervisor",
+      "lahf_lm",
+      "abm",
+      "3dnowprefetch",
+      "pti",
+      "ssbd",
+      "ibrs",
+      "ibpb",
+      "stibp",
+      "tpr_shadow",
+      "ept",
+      "vpid",
+      "ept_ad",
+      "fsgsbase",
+      "bmi1",
+      "hle",
+      "avx2",
+      "smep",
+      "bmi2",
+      "erms",
+      "invpcid",
+      "rtm",
+      "rdseed",
+      "adx",
+      "smap",
+      "clflushopt",
+      "xsaveopt",
+      "xsavec",
+      "xgetbv1",
+      "xsaves",
+      "vnmi",
+      "md_clear",
+      "flush_l1d",
+      "arch_capabilities"
+    ]
+  },
+  "memory": {
+    "total_bytes": 16732340224,
+    "available_bytes": 13287796736,
+    "swap_total_bytes": 4294967296,
+    "swap_free_bytes": 2323820544
+  },
+  "disks": [
+    {
+      "device": "/dev/sda",
+      "type": "disk",
+      "size_gb": 0.389,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdb",
+      "type": "disk",
+      "size_gb": 0.186,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdc",
+      "type": "disk",
+      "size_gb": 4.0,
+      "fs": null,
+      "mountpoint": "[SWAP]",
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdd",
+      "type": "disk",
+      "size_gb": 1000.0,
+      "fs": null,
+      "mountpoint": "/",
+      "used_percent": 3
+    },
+    {
+      "device": "/dev/sde",
+      "type": "disk",
+      "size_gb": 0.144,
+      "fs": null,
+      "mountpoint": "/mnt/wsl/docker-desktop/docker-desktop-user-distro",
+      "used_percent": 55
+    },
+    {
+      "device": "/dev/sdf",
+      "type": "disk",
+      "size_gb": 1000.0,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    }
+  ],
+  "kernel": {
+    "release": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "uptime": {
+    "seconds": 166980,
+    "load_avg": [
+      5.14,
+      8.42,
+      9.92
+    ]
+  }
+}
+
+CURRENT SYSTEM LOAD (at discovery time):
+- Load Average: 3.76 (1min), 7.44 (5min)
+- Memory Used: 20.48%
+
+NOTE: If system is under high load, prefer conservative buffer sizes and connection limits.
+
+TASK: Generate COMPLETE, FUNCTIONAL configuration files.
+
+CRITICAL RULES:
+- CRITICAL: Use the CORRECT NATIVE configuration syntax for postgresql
+- Each software has its own config format - research and use the correct one
+- Do NOT mix syntaxes between different software (e.g., no nginx syntax for Apache)
+
+BARE-METAL CONFIGURATION STRATEGY:
+For bare-metal mode on Debian/Ubuntu, EXTEND the existing system config:
+- Create a supplementary config file with just your tuning parameters
+- Let the system's existing config handle modules, logging, ports, etc.
+- This avoids breaking the system's modular configuration structure
+- NEVER try to change/switch modules that are already loaded (e.g., don't switch Apache MPM)
+
+Examples of this approach:
+- Apache: create custom-performance.conf for /etc/apache2/conf-available/ (enable with a2enconf)
+  - Do NOT use a2enmod/a2dismod to change MPM - use the existing one (usually mpm_event)
+  - Wrap MPM settings in <IfModule mpm_event_module> to work with whatever is active
+- nginx: can replace nginx.conf since it's typically a single file
+- MySQL: create custom.cnf for /etc/mysql/conf.d/
+- PostgreSQL: can modify postgresql.conf or use conf.d includes
+
+DOCKER CONFIGURATION STRATEGY:
+For docker/docker-compose mode, generate COMPLETE standalone config files:
+- The container has no pre-existing config, so provide everything needed
+- Include all necessary settings, modules, ports, etc.
+- Do NOT use system paths (like /var/log/apache2/) - use Docker image paths
+
+CRITICAL - MOUNT CONFIG FILES IN DOCKER-COMPOSE.YML:
+When you generate config files, you MUST mount them in docker-compose.yml!
+If you don't mount the config file, your settings will NOT be applied!
+
+SOFTWARE-SPECIFIC DOCKER CONFIG MOUNT RULES:
+=============================================
+
+NGINX:
+  volumes:
+    - ./nginx.conf:/etc/nginx/nginx.conf:ro
+  # Simple mount, no special handling needed
+
+APACHE/HTTPD:
+  volumes:
+    - ./httpd.conf:/usr/local/apache2/conf/httpd.conf:ro
+  # Use /usr/local/apache2/ paths (NOT /etc/apache2/)
+  # Config MUST include: LoadModule mpm_event_module, ServerRoot, Listen directive
+
+MARIADB:
+  volumes:
+    - ./mariadb.cnf:/etc/mysql/my.cnf:ro
+  environment:
+    MARIADB_ROOT_PASSWORD: yourpassword  # or MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+  # Config uses [mysqld] section syntax
+
+MYSQL:
+  volumes:
+    - ./mysql.cnf:/etc/mysql/my.cnf:ro
+  environment:
+    MYSQL_ROOT_PASSWORD: yourpassword  # or MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+  # Config uses [mysqld] section syntax
+
+POSTGRESQL - SPECIAL HANDLING REQUIRED:
+  volumes:
+    - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro   # NOT /var/lib/postgresql/data/!
+  command: postgres -c config_file=/etc/postgresql/postgresql.conf
+  environment:
+    POSTGRES_PASSWORD: yourpassword
+  # PostgreSQL initializes /var/lib/postgresql/data/ itself - CANNOT mount config there!
+  # The 'command' directive is MANDATORY - without it PostgreSQL IGNORES your config!
+
+REDIS:
+  volumes:
+    - ./redis.conf:/usr/local/etc/redis/redis.conf:ro
+  command: redis-server /usr/local/etc/redis/redis.conf
+  # Redis also needs explicit command to use custom config
+
+DOCKER CONFIG FILE RULES:
+- Do NOT use paths that don't exist in the container (e.g., /var/log/mariadb/ does NOT exist!)
+- For logging: Use the container's default log path OR disable file logging (logs go to 'docker logs')
+- Do NOT use '!includedir' for system paths - Docker containers have different directory structures
+- Keep config files self-contained - don't rely on system config includes
+
+REFERENCE: DEFAULT CONFIG FROM DOCKER IMAGE
+============================================
+Below is the DEFAULT working configuration from the postgresql Docker image.
+Use this as your BASE STRUCTURE - it contains all required directives.
+Add your performance parameters to this base, do not start from scratch.
+
+```
+# -----------------------------
+# PostgreSQL configuration file
+# -----------------------------
+#
+# This file consists of lines of the form:
+#
+#   name = value
+#
+# (The "=" is optional.)  Whitespace may be used.  Comments are introduced with
+# "#" anywhere on a line.  The complete list of parameter names and allowed
+# values can be found in the PostgreSQL documentation.
+#
+# The commented-out settings shown in this file represent the default values.
+# Re-commenting a setting is NOT sufficient to revert it to the default value;
+# you need to reload the server.
+#
+# This file is read on server startup and when the server receives a SIGHUP
+# signal.  If you edit the file on a running system, you have to SIGHUP the
+# server for the changes to take effect, run "pg_ctl reload", or execute
+# "SELECT pg_reload_conf()".  Some parameters, which are marked below,
+# require a server shutdown and restart to take effect.
+#
+# Any parameter can also be given as a command-line option to the server, e.g.,
+# "postgres -c log_connections=all".  Some parameters can be changed at run time
+# with the "SET" SQL command.
+#
+# Memory units:  B  = bytes            Time units:  us  = microseconds
+#                kB = kilobytes                     ms  = milliseconds
+#                MB = megabytes                     s   = seconds
+#                GB = gigabytes                     min = minutes
+#                TB = terabytes                     h   = hours
+#                                                   d   = days
+
+
+#------------------------------------------------------------------------------
+# FILE LOCATIONS
+#------------------------------------------------------------------------------
+
+# The default values of these variables are driven from the -D command-line
+# option or PGDATA environment variable, represented here as ConfigDir.
+
+#data_directory = 'ConfigDir'		# use data in another directory
+					# (change requires restart)
+#hba_file = 'ConfigDir/pg_hba.conf'	# host-based authenticat
+... [truncated]
+```
+
+CRITICAL: Your config MUST include the essential elements from the reference above.
+Do NOT generate a minimal config - use the reference as your starting point.
+
+
+DOCKER ENVIRONMENT VARIABLES (OFFICIAL DOCUMENTATION)
+======================================================
+Below are the OFFICIAL environment variables for the postgresql Docker image.
+Use ONLY these variable names in docker-compose.yml - do NOT invent your own!
+
+## Environment Variables
+
+The PostgreSQL image uses several environment variables which are easy to miss. The only variable required is `POSTGRES_PASSWORD`, the rest are optional.
+
+**Warning**: the Docker specific variables will only have an effect if you start the container with a data directory that is empty; any pre-existing database will be left untouched on container startup.
+
+### `POSTGRES_PASSWORD`
+
+This environment variable is required for you to use the PostgreSQL image. It must not be empty or undefined. This environment variable sets the superuser password for PostgreSQL. The default superuser is defined by the `POSTGRES_USER` environment variable.
+
+**Note 1:** The PostgreSQL image sets up `trust` authentication locally so you may notice a password is not required when connecting from `localhost` (inside the same container). However, a password will be required if connecting from a different host/container.
+
+**Note 2:** This variable defines the superuser password in the PostgreSQL instance, as set by the `initdb` script during initial container startup. It has no effect on the `PGPASSWORD` environment variable that may be used by the `psql` client at runtime, as described at [https://www.postgresql.org/docs/14/libpq-envars.html](https://www.postgresql.org/docs/14/libpq-envars.html). `PGPASSWORD`, if used, will be specified as a separate environment variable.
+
+### `POSTGRES_USER`
+
+This optional environment variable is used in conjunction with `POSTGRES_PASSWORD` to set a user and its password. This variable will create the specified user with superuser power and a database with the same name. If it is not specified, then the default user of `postgres` will be used.
+
+Be aware that if this parameter is specified, PostgreSQL will still show `The files belonging to this database system will be owned by user "postgres"` during initialization. This refers to the Linux system user (from `/etc/passwd` in the image) that the `postgres` daemon runs as, and as such is unrelated to the `POSTGRES_USER` option. See the section titled "Arbitrary `--user` Notes" for more details.
+
+### `POSTGRES_DB`
+
+This optional environment variable can be used to define a different name for the default database that is created when the image is first started. If it is not specified, then the value of `POSTGRES_USER` will be used.
+
+### `POSTGRES_INITDB_ARGS`
+
+This optional environment variable can be used to send arguments to `postgres initdb`. The value is a space separated string of arguments as `postgres initdb` would expect them. This is useful for adding functionality like data page checksums: `-e POSTGRES_INITDB_ARGS="--data-checksums"`.
+
+### `POSTGRES_INITDB_WALDIR`
+
+This optional environment variable can be used to define another location for the Postgres transaction log. By default the transaction log is stored in a subdirectory of the main Postgres data folder (`PGDATA`). Sometimes it can be desireable to store the transaction log in a different directory which may be backed by storage with different performance or reliability characteristics.
+
+**Note:** on PostgreSQL 9.x, this variable is `POSTGRES_INITDB_XLOGDIR` (reflecting [the changed name of the `--xlogdir` flag to `--waldir` in PostgreSQL 10+](https://wiki.postgresql.org/wiki/New_in_postgres_10#Renaming_of_.22xlog.22_to_.22wal.22_Globally_.28and_location.2Flsn.29)).
+
+### `POSTGRES_HOST_AUTH_METHOD`
+
+This optional variable can be used to control the `auth-method` for `host` connections for `all` databases, `all` users, and `all` addresses. If unspecified then [`scram-sha-256` password authentication](https://www.postgresql.org/docs/14/auth-password.html) is used (in 14+; `md5` in older releases). On an uninitialized database, this will populate `pg_hba.conf` via this approximate line:
+
+```console
+echo "host all all all $POSTGRES_HOST_AUTH_METHOD" >> pg_hba.conf
+```
+
+See the PostgreSQL documentation on [`pg_hba.conf`](https://www.postgresql.org/docs/14/auth-pg-hba-conf.html) for mor
+... [truncated]
+
+CRITICAL ENVIRONMENT VARIABLE RULES:
+- Use the EXACT variable names from the documentation above
+- MariaDB: Use MARIADB_ROOT_PASSWORD or MARIADB_ALLOW_EMPTY_ROOT_PASSWORD (NOT MYSQLD_*)
+- MySQL: Use MYSQL_ROOT_PASSWORD or MYSQL_ALLOW_EMPTY_PASSWORD (NOT MYSQLD_*)
+- PostgreSQL: Use POSTGRES_PASSWORD or POSTGRES_HOST_AUTH_METHOD (NOT POSTGRESQL_*)
+- Invalid environment variables will cause container startup failures!
+
+GENERAL RULES:
+- Do NOT reference files that don't exist (e.g., SSL certs)
+- Use HTTP only unless you generate self-signed certs
+- Include comments explaining parameter choices
+- Apply the PARAMETERS with their specified values
+- Size buffers and limits based on SYSTEM RESOURCES
+
+ABSOLUTELY NO PLACEHOLDER TEXT:
+- The "content" field MUST contain the FULL, ACTUAL, VALID file content
+- Do NOT use phrases like "<content ... as shown above>", "<corrected content>", or similar
+- Do NOT reference other sections with "as shown above" or "as described earlier"
+- Every config file must be COMPLETE and ready to be written directly to disk
+- If you are unsure what content to generate, generate a valid minimal config - NEVER a placeholder
+
+FILE PATH RULES (CRITICAL):
+- ALL config file paths MUST be inside the working directory: /home/lukas/uni/ma-audit/runs/test_results/postgresql/run_10_mod_with_pm/deploy
+- Do NOT use system paths like /etc/apache2/, /etc/nginx/, /etc/mysql/
+- For bare-metal: the steps will copy files from working_dir to system paths with sudo
+- For docker: the docker-compose.yml will mount files from working_dir into the container
+
+For docker-compose mode, generate a complete docker-compose.yml in the working directory.
+IMPORTANT: Always include 'container_name: postgresql' in the docker-compose.yml service definition.
+This ensures predictable container names for validation steps.
+
+OUTPUT (JSON only, no explanations):
+{
+  "config_files": [
+    {
+      "path": "<absolute file path>",
+      "content": "<complete file content>",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ]
+}
+
+============================================================
+SECTOR_CONFIG_FILES_OUTPUT
+============================================================
+{
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_10_mod_with_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\nservices:\n  postgres:\n    image: postgres:15\n    container_name: postgresql\n    restart: unless-stopped\n    environment:\n      POSTGRES_PASSWORD: \"p9K3zH8UMaG2t4QbN7sX\"\n    ports:\n      - \"5432:5432\"\n    volumes:\n      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro\n      - pgdata:/var/lib/postgresql/data\n    command: [\"postgres\", \"-c\", \"config_file=/etc/postgresql/postgresql.conf\"]\nvolumes:\n  pgdata:\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_10_mod_with_pm/deploy/postgresql.conf",
+      "content": "# -----------------------------\n# PostgreSQL configuration file\n# -----------------------------\n#\n# This file consists of lines of the form:\n#   name = value\n# (The \"=\" is optional.) Whitespace may be used. Comments are introduced with\n# \"#\" anywhere on a line. The complete list of parameter names and allowed\n# values can be found in the PostgreSQL documentation corresponding to the\n# server version in use.\n#\n# Re-commenting a setting is NOT sufficient to revert it to the default value;\n# you need to reload the server. This file is read on server startup and when\n# the server receives a SIGHUP signal. Some parameters require a restart.\n#\n# Memory units:  B  = bytes            Time units:  us  = microseconds\n#                kB = kilobytes                     ms  = milliseconds\n#                MB = megabytes                     s  = seconds\n#                GB = gigabytes                     min = minutes\n#                TB = terabytes                     h  = hours\n#                                                   d  = days\n#\n# NOTE (Docker): This configuration is loaded via:\n#   postgres -c config_file=/etc/postgresql/postgresql.conf\n# The data directory (PGDATA) remains /var/lib/postgresql/data.\n# Logs are sent to stderr (docker logs) unless logging_collector is enabled.\n\n\n#------------------------------------------------------------------------------\n# FILE LOCATIONS\n#------------------------------------------------------------------------------\n\n# The default values of these variables are driven from the -D command-line\n# option or PGDATA environment variable, represented here as ConfigDir.\n#data_directory = 'ConfigDir'            # use data in another directory\n#hba_file = 'ConfigDir/pg_hba.conf'      # host-based authentication file\n#ident_file = 'ConfigDir/pg_ident.conf'  # ident configuration file\n#external_pid_file = 'ConfigDir/postmaster.pid'\n\n\n#------------------------------------------------------------------------------\n# CONNECTIONS AND AUTHENTICATION\n#------------------------------------------------------------------------------\n\n# - Connection Settings -\n\nlisten_addresses = '*'                   # allow connections from the network\nport = 5432\nmax_connections = 100                    # tuned per system resources\n#superuser_reserved_connections = 3\n#unix_socket_directories = '/var/run/postgresql'\n#tcp_keepalives_idle = 0\n#tcp_keepalives_interval = 0\n#tcp_keepalives_count = 0\n\n# - SSL -\n#ssl = off                               # rely on network security / reverse proxy\n#ssl_cert_file = 'server.crt'\n#ssl_key_file = 'server.key'\n\n# - Authentication -\n#password_encryption = scram-sha-256\n#db_user_namespace = off\n\n\n#------------------------------------------------------------------------------\n# RESOURCE USAGE\n#------------------------------------------------------------------------------\n\n# - Memory -\n\nshared_buffers = 4GB                     # ~25% of 16GB RAM\nwork_mem = 16MB                          # per operation; adjust with workload\nmaintenance_work_mem = 1GB               # for VACUUM/CREATE INDEX/etc.\neffective_cache_size = 12GB              # estimate of OS cache + shared_buffers\n\n# - Kernel Resources -\n\nmax_worker_processes = 12                # equals logical CPUs\n#max_files_per_process = 1000\n#huge_pages = try\n#dynamic_shared_memory_type = posix\n\n\n#------------------------------------------------------------------------------\n# WRITE-AHEAD LOG\n#------------------------------------------------------------------------------\n\n# - Settings -\n\n#wal_level = replica\n#wal_log_hints = off\nwal_buffers = 16MB\nwal_compression = on                     # compress full-page images\n\n# - Checkpoints -\n\nmax_wal_size = 8GB\n#min_wal_size = 80MB\ncheckpoint_timeout = 15min\ncheckpoint_completion_target = 0.9\n\n# - Reliability / Durability -\n\nfsync = on                               # ensure WAL/files are synced\nautovacuum = on                          # keep tables healthy (default on)\nsynchronous_commit = off                 # improve latency; risks small data loss\nfull_page_writes = on                    # protect against torn pages\n\n\n#------------------------------------------------------------------------------\n# REPLICATION\n#------------------------------------------------------------------------------\n\n# These settings are relevant when using streaming replication or\n# logical replication. Defaults are adequate for standalone deployments.\n#max_wal_senders = 10\n#wal_keep_size = 512MB\n#max_replication_slots = 10\n#max_logical_replication_workers = 4\n#track_commit_timestamp = off\n\n\n#------------------------------------------------------------------------------\n# QUERY TUNING\n#------------------------------------------------------------------------------\n\n# - Planner Method Configuration -\n#enable_bitmapscan = on\n#enable_indexscan = on\n#enable_seqscan = on\n\n# - Planner Cost Constants -\n#random_page_cost = 4.0\n#effective_io_concurrency = 1\n\n# - Parallel Query -\nmax_parallel_workers = 6\nmax_parallel_workers_per_gather = 3\nmax_parallel_maintenance_workers = 3\n\n\n#------------------------------------------------------------------------------\n# ERROR REPORTING AND LOGGING\n#------------------------------------------------------------------------------\n\nlog_destination = 'stderr'               # use docker logs\nlogging_collector = off                  # leave off so logs go to stderr\n#log_directory = 'log'\n#log_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'\n#log_truncate_on_rotation = on\n#log_rotation_age = 1d\n#log_rotation_size = 0\n#log_line_prefix = '%m [%p] %q%u@%d '\n#log_timezone = 'UTC'\n\n# - What to Log -\n#log_min_duration_statement = -1\n#log_checkpoints = on\n#log_connections = off\n#log_disconnections = off\n#log_lock_waits = on\n#log_temp_files = -1\n\n\n#------------------------------------------------------------------------------\n# RUNTIME STATISTICS\n#------------------------------------------------------------------------------\n\n# - Query/Index Statistics Collector -\ntrack_activities = on\ntrack_counts = on\n#track_io_timing = off\n#track_wal_io_timing = off\n#stats_temp_directory = 'pg_stat_tmp'\n\n\n#------------------------------------------------------------------------------\n# AUTOVACUUM PARAMETERS\n#------------------------------------------------------------------------------\n\n#autovacuum = on                         # enabled above (default on)\n#autovacuum_naptime = 1min\n#autovacuum_vacuum_threshold = 50\n#autovacuum_analyze_threshold = 50\n#autovacuum_vacuum_scale_factor = 0.2\n#autovacuum_analyze_scale_factor = 0.1\n#autovacuum_vacuum_cost_limit = -1\n\n\n#------------------------------------------------------------------------------\n# CLIENT CONNECTION DEFAULTS\n#------------------------------------------------------------------------------\n\n#search_path = '\"$user\", public'\n#statement_timeout = 0\n#idle_in_transaction_session_timeout = 0\n#timezone = 'UTC'\n#datestyle = 'iso, mdy'\n#intervalstyle = 'postgres'\n#lc_messages = 'C'\n#lc_monetary = 'C'\n#lc_numeric = 'C'\n#lc_time = 'C'\n#default_text_search_config = 'pg_catalog.english'\n\n\n#------------------------------------------------------------------------------\n# LOCK MANAGEMENT\n#------------------------------------------------------------------------------\n\n#deadlock_timeout = 1s\n#max_locks_per_transaction = 64\n#max_pred_locks_per_transaction = 64\n\n\n#------------------------------------------------------------------------------\n# VERSION/PLATFORM COMPATIBILITY\n#------------------------------------------------------------------------------\n\n#standard_conforming_strings = on\n#escape_string_warning = off\n#row_security = on\n\n\n#------------------------------------------------------------------------------\n# ERROR HANDLING\n#------------------------------------------------------------------------------\n\n#exit_on_error = off\n#restart_after_crash = on\n\n\n#------------------------------------------------------------------------------\n# PRELOAD LIBRARIES\n#------------------------------------------------------------------------------\n\n#shared_preload_libraries = ''\n\n\n#------------------------------------------------------------------------------\n# CUSTOMIZED OPTIONS\n#------------------------------------------------------------------------------\n\n# Add settings for extensions or applications here.\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ]
+}
+
+============================================================
+FINAL_CONFIGURATION
+============================================================
+{
+  "meta": {
+    "run_id": "3405d556-0f0a-43ce-8f32-8728f39e7c01",
+    "timestamp": "2026-04-19T13:22:45.735922Z",
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "PostgreSQL is a long-running service and Docker is available; docker-compose matches the plan and offers isolated, reproducible deployment without system package conflicts. Port 5432 is already in use, and containers allow easy port remapping.",
+    "tool_type": "service"
+  },
+  "parameters": [
+    {
+      "name": "fsync",
+      "category": "critical",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "fsync = on"
+    },
+    {
+      "name": "synchronous_commit",
+      "category": "recommended",
+      "value": "off",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "synchronous_commit = off"
+    },
+    {
+      "name": "track_activities",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "track_activities = on"
+    },
+    {
+      "name": "track_counts",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "track_counts = on"
+    },
+    {
+      "name": "full_page_writes",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "full_page_writes = on"
+    },
+    {
+      "name": "shared_buffers",
+      "category": "recommended",
+      "value": "4GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "shared_buffers = 4GB"
+    },
+    {
+      "name": "effective_cache_size",
+      "category": "recommended",
+      "value": "12GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "effective_cache_size = 12GB"
+    },
+    {
+      "name": "work_mem",
+      "category": "recommended",
+      "value": "16MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "work_mem = 16MB"
+    },
+    {
+      "name": "maintenance_work_mem",
+      "category": "recommended",
+      "value": "1GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "maintenance_work_mem = 1GB"
+    },
+    {
+      "name": "wal_buffers",
+      "category": "recommended",
+      "value": "16MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_buffers = 16MB"
+    },
+    {
+      "name": "max_connections",
+      "category": "recommended",
+      "value": "100",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_connections = 100"
+    },
+    {
+      "name": "max_worker_processes",
+      "category": "recommended",
+      "value": "12",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_worker_processes = 12"
+    },
+    {
+      "name": "max_parallel_workers",
+      "category": "recommended",
+      "value": "6",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_workers = 6"
+    },
+    {
+      "name": "max_parallel_workers_per_gather",
+      "category": "recommended",
+      "value": "3",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_workers_per_gather = 3"
+    },
+    {
+      "name": "max_parallel_maintenance_workers",
+      "category": "recommended",
+      "value": "3",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_maintenance_workers = 3"
+    },
+    {
+      "name": "max_wal_size",
+      "category": "recommended",
+      "value": "8GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_wal_size = 8GB"
+    },
+    {
+      "name": "checkpoint_timeout",
+      "category": "recommended",
+      "value": "15min",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "checkpoint_timeout = 15min"
+    },
+    {
+      "name": "checkpoint_completion_target",
+      "category": "recommended",
+      "value": "0.9",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "checkpoint_completion_target = 0.9"
+    },
+    {
+      "name": "wal_compression",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_compression = on"
+    }
+  ],
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_10_mod_with_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\nservices:\n  postgres:\n    image: postgres:15\n    container_name: postgresql\n    restart: unless-stopped\n    environment:\n      POSTGRES_PASSWORD: \"p9K3zH8UMaG2t4QbN7sX\"\n    ports:\n      - \"5432:5432\"\n    volumes:\n      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro\n      - pgdata:/var/lib/postgresql/data\n    command: [\"postgres\", \"-c\", \"config_file=/etc/postgresql/postgresql.conf\"]\nvolumes:\n  pgdata:\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_10_mod_with_pm/deploy/postgresql.conf",
+      "content": "# -----------------------------\n# PostgreSQL configuration file\n# -----------------------------\n#\n# This file consists of lines of the form:\n#   name = value\n# (The \"=\" is optional.) Whitespace may be used. Comments are introduced with\n# \"#\" anywhere on a line. The complete list of parameter names and allowed\n# values can be found in the PostgreSQL documentation corresponding to the\n# server version in use.\n#\n# Re-commenting a setting is NOT sufficient to revert it to the default value;\n# you need to reload the server. This file is read on server startup and when\n# the server receives a SIGHUP signal. Some parameters require a restart.\n#\n# Memory units:  B  = bytes            Time units:  us  = microseconds\n#                kB = kilobytes                     ms  = milliseconds\n#                MB = megabytes                     s  = seconds\n#                GB = gigabytes                     min = minutes\n#                TB = terabytes                     h  = hours\n#                                                   d  = days\n#\n# NOTE (Docker): This configuration is loaded via:\n#   postgres -c config_file=/etc/postgresql/postgresql.conf\n# The data directory (PGDATA) remains /var/lib/postgresql/data.\n# Logs are sent to stderr (docker logs) unless logging_collector is enabled.\n\n\n#------------------------------------------------------------------------------\n# FILE LOCATIONS\n#------------------------------------------------------------------------------\n\n# The default values of these variables are driven from the -D command-line\n# option or PGDATA environment variable, represented here as ConfigDir.\n#data_directory = 'ConfigDir'            # use data in another directory\n#hba_file = 'ConfigDir/pg_hba.conf'      # host-based authentication file\n#ident_file = 'ConfigDir/pg_ident.conf'  # ident configuration file\n#external_pid_file = 'ConfigDir/postmaster.pid'\n\n\n#------------------------------------------------------------------------------\n# CONNECTIONS AND AUTHENTICATION\n#------------------------------------------------------------------------------\n\n# - Connection Settings -\n\nlisten_addresses = '*'                   # allow connections from the network\nport = 5432\nmax_connections = 100                    # tuned per system resources\n#superuser_reserved_connections = 3\n#unix_socket_directories = '/var/run/postgresql'\n#tcp_keepalives_idle = 0\n#tcp_keepalives_interval = 0\n#tcp_keepalives_count = 0\n\n# - SSL -\n#ssl = off                               # rely on network security / reverse proxy\n#ssl_cert_file = 'server.crt'\n#ssl_key_file = 'server.key'\n\n# - Authentication -\n#password_encryption = scram-sha-256\n#db_user_namespace = off\n\n\n#------------------------------------------------------------------------------\n# RESOURCE USAGE\n#------------------------------------------------------------------------------\n\n# - Memory -\n\nshared_buffers = 4GB                     # ~25% of 16GB RAM\nwork_mem = 16MB                          # per operation; adjust with workload\nmaintenance_work_mem = 1GB               # for VACUUM/CREATE INDEX/etc.\neffective_cache_size = 12GB              # estimate of OS cache + shared_buffers\n\n# - Kernel Resources -\n\nmax_worker_processes = 12                # equals logical CPUs\n#max_files_per_process = 1000\n#huge_pages = try\n#dynamic_shared_memory_type = posix\n\n\n#------------------------------------------------------------------------------\n# WRITE-AHEAD LOG\n#------------------------------------------------------------------------------\n\n# - Settings -\n\n#wal_level = replica\n#wal_log_hints = off\nwal_buffers = 16MB\nwal_compression = on                     # compress full-page images\n\n# - Checkpoints -\n\nmax_wal_size = 8GB\n#min_wal_size = 80MB\ncheckpoint_timeout = 15min\ncheckpoint_completion_target = 0.9\n\n# - Reliability / Durability -\n\nfsync = on                               # ensure WAL/files are synced\nautovacuum = on                          # keep tables healthy (default on)\nsynchronous_commit = off                 # improve latency; risks small data loss\nfull_page_writes = on                    # protect against torn pages\n\n\n#------------------------------------------------------------------------------\n# REPLICATION\n#------------------------------------------------------------------------------\n\n# These settings are relevant when using streaming replication or\n# logical replication. Defaults are adequate for standalone deployments.\n#max_wal_senders = 10\n#wal_keep_size = 512MB\n#max_replication_slots = 10\n#max_logical_replication_workers = 4\n#track_commit_timestamp = off\n\n\n#------------------------------------------------------------------------------\n# QUERY TUNING\n#------------------------------------------------------------------------------\n\n# - Planner Method Configuration -\n#enable_bitmapscan = on\n#enable_indexscan = on\n#enable_seqscan = on\n\n# - Planner Cost Constants -\n#random_page_cost = 4.0\n#effective_io_concurrency = 1\n\n# - Parallel Query -\nmax_parallel_workers = 6\nmax_parallel_workers_per_gather = 3\nmax_parallel_maintenance_workers = 3\n\n\n#------------------------------------------------------------------------------\n# ERROR REPORTING AND LOGGING\n#------------------------------------------------------------------------------\n\nlog_destination = 'stderr'               # use docker logs\nlogging_collector = off                  # leave off so logs go to stderr\n#log_directory = 'log'\n#log_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'\n#log_truncate_on_rotation = on\n#log_rotation_age = 1d\n#log_rotation_size = 0\n#log_line_prefix = '%m [%p] %q%u@%d '\n#log_timezone = 'UTC'\n\n# - What to Log -\n#log_min_duration_statement = -1\n#log_checkpoints = on\n#log_connections = off\n#log_disconnections = off\n#log_lock_waits = on\n#log_temp_files = -1\n\n\n#------------------------------------------------------------------------------\n# RUNTIME STATISTICS\n#------------------------------------------------------------------------------\n\n# - Query/Index Statistics Collector -\ntrack_activities = on\ntrack_counts = on\n#track_io_timing = off\n#track_wal_io_timing = off\n#stats_temp_directory = 'pg_stat_tmp'\n\n\n#------------------------------------------------------------------------------\n# AUTOVACUUM PARAMETERS\n#------------------------------------------------------------------------------\n\n#autovacuum = on                         # enabled above (default on)\n#autovacuum_naptime = 1min\n#autovacuum_vacuum_threshold = 50\n#autovacuum_analyze_threshold = 50\n#autovacuum_vacuum_scale_factor = 0.2\n#autovacuum_analyze_scale_factor = 0.1\n#autovacuum_vacuum_cost_limit = -1\n\n\n#------------------------------------------------------------------------------\n# CLIENT CONNECTION DEFAULTS\n#------------------------------------------------------------------------------\n\n#search_path = '\"$user\", public'\n#statement_timeout = 0\n#idle_in_transaction_session_timeout = 0\n#timezone = 'UTC'\n#datestyle = 'iso, mdy'\n#intervalstyle = 'postgres'\n#lc_messages = 'C'\n#lc_monetary = 'C'\n#lc_numeric = 'C'\n#lc_time = 'C'\n#default_text_search_config = 'pg_catalog.english'\n\n\n#------------------------------------------------------------------------------\n# LOCK MANAGEMENT\n#------------------------------------------------------------------------------\n\n#deadlock_timeout = 1s\n#max_locks_per_transaction = 64\n#max_pred_locks_per_transaction = 64\n\n\n#------------------------------------------------------------------------------\n# VERSION/PLATFORM COMPATIBILITY\n#------------------------------------------------------------------------------\n\n#standard_conforming_strings = on\n#escape_string_warning = off\n#row_security = on\n\n\n#------------------------------------------------------------------------------\n# ERROR HANDLING\n#------------------------------------------------------------------------------\n\n#exit_on_error = off\n#restart_after_crash = on\n\n\n#------------------------------------------------------------------------------\n# PRELOAD LIBRARIES\n#------------------------------------------------------------------------------\n\n#shared_preload_libraries = ''\n\n\n#------------------------------------------------------------------------------\n# CUSTOMIZED OPTIONS\n#------------------------------------------------------------------------------\n\n# Add settings for extensions or applications here.\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ],
+  "steps": [],
+  "validation": {},
+  "rollback": {}
+}

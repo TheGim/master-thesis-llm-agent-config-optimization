@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "target": "nginx",
+    "mode": "default_baseline"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "tool_type": "service"
+  },
+  "parameters": [],
+  "config_files": [
+    {
+      "path": "nginx.conf",
+      "type": "nginx",
+      "content": "# nginx DEFAULT configuration (unmodified baseline)\n# All parameters at their default values\n\nuser nginx;\nworker_processes auto;\n\nerror_log /var/log/nginx/error.log notice;\npid /run/nginx.pid;\n\nevents {\n    worker_connections 1024;\n    multi_accept off;\n}\n\nhttp {\n    include /etc/nginx/mime.types;\n    default_type application/octet-stream;\n\n    access_log /var/log/nginx/access.log;\n\n    # Default values (nginx defaults)\n    sendfile off;\n    tcp_nopush off;\n    tcp_nodelay on;\n\n    # Default keepalive\n    keepalive_timeout 65;\n\n    # Default: no compression\n    gzip off;\n\n    include /etc/nginx/conf.d/*.conf;\n}\n"
+    }
+  ]
+}

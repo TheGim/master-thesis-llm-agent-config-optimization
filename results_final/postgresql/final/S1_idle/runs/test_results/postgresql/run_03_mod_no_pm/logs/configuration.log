@@ -1,0 +1,2280 @@
+
+============================================================
+CONTEXT
+============================================================
+{
+  "target": "postgresql",
+  "goal_profile": "high-performance",
+  "deployment_mode": "docker-compose",
+  "package_manager": "apt",
+  "os_id": "ubuntu",
+  "os_like": "debian",
+  "working_dir": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_03_mod_no_pm/deploy"
+}
+
+============================================================
+SECTOR_DEPLOYMENT_PROMPT
+============================================================
+You are a deployment configuration agent.
+
+CONTEXT:
+- Target software: postgresql
+- Goal profile: high-performance
+
+DISCOVERY DATA:
+- OS & Package Managers: {
+  "os": {
+    "id": "ubuntu",
+    "name": "Ubuntu 22.04.4 LTS",
+    "version_id": "22.04",
+    "id_like": "debian",
+    "source": "/etc/os-release"
+  },
+  "pkg_managers": {
+    "apt": true,
+    "dpkg": true
+  },
+  "environment": {
+    "virtualization": "hyperv",
+    "cgroup_limits": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    },
+    "container": {
+      "docker": true,
+      "containerd": false,
+      "podman": false,
+      "nerdctl": false,
+      "kubelet": false,
+      "active": [],
+      "running_containers": []
+    }
+  }
+}
+- Already installed: {"package": false, "binary": false, "detect_cmd": false, "summary": false}
+- Ports in use: ["5432", "9443", "8443", "80", "8080", "9080", "443"]
+
+PLAN DEPLOYMENT:
+{
+  "tool_type": "service",
+  "mode": "docker-compose",
+  "rationale": "PostgreSQL is a long-running database service; Docker is available on this host, and docker-compose provides isolated, reproducible, high-performance deployment without system package conflicts.",
+  "prerequisites": [
+    "docker",
+    "docker-compose-plugin"
+  ]
+}
+
+TASK: Determine the deployment mode and package manager.
+
+RULES:
+- Determine if the target is a CLI tool or a long-running service:
+  - CLI tools (compression, encoding, processing utilities) MUST use bare-metal
+    - These are invoked on-demand, not daemons - containers add unnecessary overhead
+  - Long-running services (web servers, databases): PREFER docker-compose if Docker is available
+    - Docker provides isolation and avoids conflicts with system packages
+    - Easier to configure from scratch without system config conflicts
+    - Only use bare-metal if explicitly required or Docker unavailable
+- Check discovery.environment.container.docker - if true, strongly prefer docker/docker-compose
+- Check discovery.pkg_managers to determine available package managers
+- Match the deployment mode from the plan if specified
+- Consider what's already installed - if conflicts exist, docker is safer
+- For bare-metal: use systemctl, package manager
+- For docker: use docker run or docker-compose
+
+OUTPUT (JSON only, no explanations):
+{
+  "deployment": {
+    "mode": "bare-metal" | "docker" | "docker-compose",
+    "package_manager": "apt" | "dnf" | "yum" | null,
+    "rationale": "<brief explanation of choice>"
+  }
+}
+
+============================================================
+SECTOR_DEPLOYMENT_OUTPUT
+============================================================
+{
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "PostgreSQL is a long-running service and Docker is available; docker-compose offers isolated, reproducible, high-performance deployment without system package conflicts. Port 5432 is already in use, so container port mapping can avoid conflicts."
+  }
+}
+
+============================================================
+SECTOR_PARAMETERS_PROMPT
+============================================================
+You are a parameter mapping agent.
+
+CONTEXT:
+- Target software: postgresql
+- Deployment mode: docker-compose
+- Plan parameters: [
+  {
+    "name": "max_connections",
+    "proposed": 100,
+    "reason": "Limits backend memory footprint; sized for ~12 concurrent workers with headroom"
+  },
+  {
+    "name": "shared_buffers",
+    "proposed": "4GB",
+    "reason": "Primary cache; 25% of 16GB RAM and matches cache_mb sizing"
+  },
+  {
+    "name": "effective_cache_size",
+    "proposed": "12GB",
+    "reason": "Planner hint approximating OS+DB cache on a 16GB host"
+  },
+  {
+    "name": "work_mem",
+    "proposed": "64MB",
+    "reason": "Per-sort memory for parallel queries; balanced for ~12-way concurrency"
+  },
+  {
+    "name": "maintenance_work_mem",
+    "proposed": "1GB",
+    "reason": "Speeds VACUUM/CREATE INDEX/ALTER; fits within memory headroom"
+  },
+  {
+    "name": "wal_level",
+    "proposed": "replica",
+    "reason": "Enables PITR/replication with minimal WAL overhead"
+  },
+  {
+    "name": "max_wal_size",
+    "proposed": "8GB",
+    "reason": "Reduces checkpoint frequency and I/O spikes on large 1TB volume"
+  },
+  {
+    "name": "min_wal_size",
+    "proposed": "2GB",
+    "reason": "Keeps WAL segments hot to avoid churn under steady load"
+  },
+  {
+    "name": "checkpoint_timeout",
+    "proposed": "15min",
+    "reason": "Standard high-throughput value paired with larger WAL size"
+  },
+  {
+    "name": "checkpoint_completion_target",
+    "proposed": 0.9,
+    "reason": "Smooths checkpoint I/O to reduce latency spikes"
+  },
+  {
+    "name": "wal_compression",
+    "proposed": "on",
+    "reason": "Cuts WAL write volume at modest CPU cost"
+  },
+  {
+    "name": "fsync",
+    "proposed": "on",
+    "reason": "Ensures durability; required for safe high-performance operation"
+  },
+  {
+    "name": "full_page_writes",
+    "proposed": "on",
+    "reason": "Protects against torn pages during crashes"
+  },
+  {
+    "name": "max_worker_processes",
+    "proposed": 12,
+    "reason": "Matches 12 vCPUs for background/parallel workers capacity"
+  },
+  {
+    "name": "max_parallel_workers",
+    "proposed": 12,
+    "reason": "Allows full CPU utilization by parallel workers"
+  },
+  {
+    "name": "max_parallel_workers_per_gather",
+    "proposed": 4,
+    "reason": "Good balance of parallelism vs. contention on 12 vCPUs"
+  },
+  {
+    "name": "max_parallel_maintenance_workers",
+    "proposed": 4,
+    "reason": "Faster index builds/maintenance leveraging CPU capacity"
+  },
+  {
+    "name": "autovacuum",
+    "proposed": "on",
+    "reason": "Essential for bloat and XID wraparound control"
+  },
+  {
+    "name": "autovacuum_max_workers",
+    "proposed": 6,
+    "reason": "Leverages available CPUs for large/active tables"
+  },
+  {
+    "name": "autovacuum_naptime",
+    "proposed": "30s",
+    "reason": "More frequent passes to keep up with heavy churn"
+  },
+  {
+    "name": "autovacuum_vacuum_scale_factor",
+    "proposed": 0.05,
+    "reason": "Triggers vacuum earlier on large tables to control bloat"
+  },
+  {
+    "name": "autovacuum_analyze_scale_factor",
+    "proposed": 0.02,
+    "reason": "Keeps stats fresh for better plans under write-heavy loads"
+  },
+  {
+    "name": "autovacuum_vacuum_cost_limit",
+    "proposed": 3000,
+    "reason": "Higher budget to complete vacuums faster on big datasets"
+  },
+  {
+    "name": "synchronous_commit",
+    "proposed": "on",
+    "reason": "Keeps transactional durability while optimizing elsewhere"
+  },
+  {
+    "name": "listen_addresses",
+    "proposed": "*",
+    "reason": "Allows remote access; align with firewall controls"
+  },
+  {
+    "name": "port",
+    "proposed": 5432,
+    "reason": "Matches standard port and sizing profile"
+  },
+  {
+    "name": "wal_buffers",
+    "proposed": "64MB",
+    "reason": "Larger WAL buffers reduce write stalls under heavy commit rates"
+  },
+  {
+    "name": "effective_io_concurrency",
+    "proposed": 64,
+    "reason": "Enables kernel read-ahead/parallelism; moderate value for virtualized storage"
+  },
+  {
+    "name": "random_page_cost",
+    "proposed": 1.2,
+    "reason": "Favors index scans assuming SSD/fast virtual disk"
+  },
+  {
+    "name": "track_io_timing",
+    "proposed": "on",
+    "reason": "Low overhead; enables I/O latency visibility for tuning"
+  },
+  {
+    "name": "shared_preload_libraries",
+    "proposed": "pg_stat_statements,pg_prewarm",
+    "reason": "Enables workload visibility and warming cache after restart"
+  },
+  {
+    "name": "pg_stat_statements.max",
+    "proposed": 20000,
+    "reason": "Retains more statement stats for analysis on busy systems"
+  },
+  {
+    "name": "pg_stat_statements.track",
+    "proposed": "all",
+    "reason": "Captures all statements for comprehensive tuning"
+  },
+  {
+    "name": "jit",
+    "proposed": "off",
+    "reason": "Reduces latency for OLTP-style workloads on vCPU-limited hosts"
+  },
+  {
+    "name": "bgwriter_lru_maxpages",
+    "proposed": 1000,
+    "reason": "Lets bgwriter push more dirty buffers, lowering backend write pressure"
+  },
+  {
+    "name": "bgwriter_lru_multiplier",
+    "proposed": 4.0,
+    "reason": "More aggressive background writing for steady throughput"
+  },
+  {
+    "name": "default_statistics_target",
+    "proposed": 200,
+    "reason": "Improves planner estimates for complex queries"
+  },
+  {
+    "name": "temp_file_limit",
+    "proposed": "8GB",
+    "reason": "Prevents runaway temp usage while allowing large sorts/hashes"
+  },
+  {
+    "name": "checkpoint_flush_after",
+    "proposed": "8MB",
+    "reason": "Improves checkpoint write coalescing on modern storage"
+  },
+  {
+    "name": "wal_writer_delay",
+    "proposed": "20ms",
+    "reason": "Smoother WAL writes under sustained commit rates"
+  },
+  {
+    "name": "tcp_keepalives_idle",
+    "proposed": 120,
+    "reason": "Matches network keepalive target to prune dead connections"
+  },
+  {
+    "name": "tcp_keepalives_interval",
+    "proposed": 30,
+    "reason": "Keepalive probe interval tuned for faster failure detection"
+  },
+  {
+    "name": "tcp_keepalives_count",
+    "proposed": 5,
+    "reason": "Total keepalive probes before disconnect; balances detection vs. false positives"
+  },
+  {
+    "name": "logging_collector",
+    "proposed": "on",
+    "reason": "Required to write logs to filesystem for analysis"
+  },
+  {
+    "name": "log_directory",
+    "proposed": "/var/log/postgresql",
+    "reason": "Aligns with sizing logs_path for centralized logs"
+  },
+  {
+    "name": "log_filename",
+    "proposed": "postgresql-%Y-%m-%d_%H%M%S.log",
+    "reason": "Time-rotated logs for easier correlation"
+  },
+  {
+    "name": "log_line_prefix",
+    "proposed": "%m [%p] %q%u@%d ",
+    "reason": "Includes timestamp, pid, db/user for troubleshooting performance"
+  },
+  {
+    "name": "log_min_duration_statement",
+    "proposed": "500ms",
+    "reason": "Captures slow queries for tuning without excessive volume"
+  },
+  {
+    "name": "log_checkpoints",
+    "proposed": "on",
+    "reason": "Visibility into checkpoint timing and causes"
+  },
+  {
+    "name": "log_autovacuum_min_duration",
+    "proposed": "10s",
+    "reason": "Logs only long autovacuum runs for signal without noise"
+  },
+  {
+    "name": "idle_in_transaction_session_timeout",
+    "proposed": "10min",
+    "reason": "Prevents sessions from holding locks/bloat indefinitely"
+  }
+]
+- Retrieval guidance: {
+  "max_connections": {
+    "name": "max_connections",
+    "category": "critical",
+    "summary": "Upper bound on concurrent client connections to the PostgreSQL server. Higher values increase per-backend memory, lock table size, and process scheduling contention; lower values cap concurrency. Change requires a server restart.",
+    "guidance": "High-performance profile: keep this as low as the workload allows and rely on a connection pooler (e.g., PgBouncer) to multiplex sessions. Target active concurrency roughly in line with core count (often ~1\u20134\u00d7 CPU cores depending on I/O vs CPU bound). The proposed value 100 is reasonable for ~12 highly active workers with headroom if a pooler throttles excess sessions. Leave reserved capacity for administration and replication (configure superuser_reserved_connections, e.g., 3\u20135). Validate memory: per-backend overhead is several MB plus potentially many multiples of work_mem per active query node; also lock table memory scales with max_locks_per_transaction \u00d7 max_connections. Ensure RAM comfortably covers shared_buffers + (per-backend baseline \u00d7 max_connections) + peak work_mem usage, without swapping. Monitor pg_stat_database.numbackends and ensure sustained active backends seldom approach the limit; adjust pool size first, then max_connections. If using a pooler, set pool size below max_connections after subtracting reserved slots. Keep the value low for better robustness and energy efficiency (fewer idle backends consuming memory/CPU wakeups). Any change requires a restart; plan during maintenance.",
+    "risks": [
+      "Too low: connection refusals under burst (FATAL: remaining connection slots are reserved...), application errors, failed maintenance connections.",
+      "Too high: elevated memory footprint and potential OOM/swap thrash; increased LWLock/buffer contention and context switching, causing latency spikes and throughput collapse.",
+      "Larger lock tables and shared memory needs may exceed OS limits (semaphores/SHM/huge pages), preventing startup.",
+      "Operational: requires restart; mis-timed changes can cause downtime.",
+      "Security/availability: higher cap enables easier resource exhaustion (DoS) if pooling/throttling is not enforced."
+    ],
+    "confidence": "low"
+  },
+  "shared_buffers": {
+    "name": "shared_buffers",
+    "category": "critical",
+    "summary": "Primary size of PostgreSQL\u2019s buffer cache (shared memory) used to cache table and index pages. Larger values can raise cache hit ratios and reduce disk I/O; too large can starve the OS page cache and increase memory pressure. Requires server restart to change.",
+    "guidance": "For a dedicated 16 GB server aiming for high performance, 4 GB (\u224825%) is a solid starting point. Ensure ample headroom for the OS cache, connections, work_mem, autovacuum, and maintenance tasks; avoid swap under any load. Monitor cache efficiency (blks_hit/blks_read), background writer and checkpoint stats (pg_stat_bgwriter), and read I/O latency. If the working set clearly fits in memory and the OS still has healthy cache, consider gradual increases; if you see OS cache pressure, frequent reclaim, or many large sequential scans, consider reducing. With large settings, consider enabling huge pages and verify kernel shared memory limits. Coordinate with checkpoint and WAL sizing (e.g., max_wal_size, checkpoint_timeout) to prevent I/O spikes. Reassess after workload or memory changes, and schedule restarts for adjustments.",
+    "risks": [
+      "Oversizing can starve the OS page cache, hurting sequential scan and read-ahead performance.",
+      "Increased memory pressure may trigger swapping or OOM kills under concurrency.",
+      "Longer checkpoints and potentially longer crash recovery due to more dirty buffers.",
+      "Changing requires a restart; mis-timed changes cause downtime.",
+      "Very large values may fail to allocate without huge pages or proper kernel shared memory settings.",
+      "Undersizing leads to low cache hit ratios, higher disk I/O, and worse energy efficiency."
+    ],
+    "confidence": "low"
+  },
+  "effective_cache_size": {
+    "name": "effective_cache_size",
+    "category": "critical",
+    "summary": "Planner hint estimating how much memory is effectively available for disk caching (OS page cache + shared_buffers). It influences cost estimates and plan choices (e.g., index scans vs. sequential scans, nested loop vs. hash/merge joins) but does not allocate memory.",
+    "guidance": "Set to approximate the total cache available to PostgreSQL on the host. For a dedicated 16GB server, 12GB is a sensible high-performance value. As a rule of thumb, use 60\u201380% of total RAM on a dedicated DB host, accounting for other processes and the OS. Include shared_buffers in your estimate; if you start from total RAM, you already cover it. Lower the value on multi-tenant hosts, busy application servers, or when other services compete for RAM. In containers/VMs, base the value on the cgroup/VM memory limit, not physical host RAM. This parameter can be changed with a reload or per-session and should be validated with EXPLAIN (ANALYZE, BUFFERS) to ensure plans improve and I/O drops. Revisit after major changes to shared_buffers, workload mix, or consolidation. Aim to minimize unnecessary random I/O for both performance and energy efficiency.",
+    "risks": [
+      "Overestimating leads the planner to favor index scans and nested loops, increasing random I/O, latency, and power use if the cache is actually smaller.",
+      "Underestimating biases toward sequential scans or hash joins, potentially missing beneficial index usage and increasing total I/O and runtimes.",
+      "Using host RAM instead of container/VM limits (cgroups) causes severe misestimation and poor plans.",
+      "Applying the same large value on multiple Postgres instances on one host double-counts cache and degrades all instances.",
+      "Static value may become inaccurate under time-varying memory pressure from other workloads, causing plan instability.",
+      "Filesystem or OS differences (e.g., reduced page cache effectiveness, direct I/O by other components) can invalidate the estimate.",
+      "Masking schema or indexing issues: relying on a high value may hide the need for proper indexes until memory pressure exposes it."
+    ],
+    "confidence": "low"
+  },
+  "work_mem": {
+    "name": "work_mem",
+    "category": "critical",
+    "summary": "Per-operation memory limit for internal sorts and hash tables (e.g., ORDER BY, DISTINCT, Hash Join/Aggregate). Applied per node and per parallel worker; too small causes disk spills, too large risks RAM exhaustion.",
+    "guidance": "Goal: high-performance with balanced concurrency. Proposed: 64MB. Rationale: good starting point for ~12-way effective concurrency when parallel query is enabled. Sizing method: (available RAM for backends) \u00f7 (expected active queries \u00d7 parallel workers per query \u00d7 estimated sort/hash nodes per query) \u2248 work_mem. Prioritize active concurrency, not max_connections. Monitor and tune: enable log_temp_files and watch pg_stat views for temp I/O; if many large temp files appear, increase moderately; if the OS swaps or memory pressure rises, decrease or cap parallelism (max_parallel_workers_per_gather, max_parallel_workers). Consider hash_mem_multiplier (if available) which allows hash ops to exceed work_mem; factor it into the budget. Use per-role or per-database overrides so analytic sessions can use larger values while OLTP stays conservative. Remember maintenance_work_mem governs VACUUM/CREATE INDEX, not work_mem.",
+    "risks": [
+      "RAM exhaustion and OS swapping due to multiplication per operation, per worker; can trigger OOM killer and terminate backends",
+      "Parallel queries multiply memory use; multiple sort/hash nodes in a single plan further amplify usage",
+      "Hash operations may exceed work_mem when hash_mem_multiplier > 1.0, increasing peak memory",
+      "Setting too low increases temp file spills, causing heavy disk I/O, slower queries, and higher energy use",
+      "A single misbehaving query (large sort/hash fan-out) can consume large memory even with moderate settings"
+    ],
+    "confidence": "low"
+  },
+  "maintenance_work_mem": {
+    "name": "maintenance_work_mem",
+    "category": "critical",
+    "summary": "Upper bound of memory used by maintenance operations (VACUUM, CREATE/REINDEX/CLUSTER, ALTER TABLE ADD FOREIGN KEY, REFRESH MATERIALIZED VIEW). Larger values reduce temp-file spills and I/O during these tasks, often speeding them up significantly.",
+    "guidance": "High-performance profile: 1GB is reasonable if ample RAM and concurrency are controlled. This memory is per maintenance operation (autovacuum workers use autovacuum_work_mem if set, otherwise this value). Keep the sum of concurrent maintenance consumers within ~10\u201320% of RAM to avoid pressure. For routine background work, set autovacuum_work_mem lower (e.g., 128\u2013512MB) so autovacuum doesn\u2019t consume the full amount per worker; reserve larger values for manual/index-heavy maintenance windows (you can SET it per session). For CREATE INDEX with parallel workers, this limit applies per index (shared across its workers), but multiple simultaneous index builds still multiply usage. Monitor with pg_stat_progress_vacuum and pg_stat_progress_create_index and watch temp files; increase if you see heavy spilling, decrease if you observe memory pressure or swap. No restart needed; can be changed per session or via reload.",
+    "risks": [
+      "Out-of-memory or swap storms if many maintenance tasks run concurrently (each can consume up to this amount; autovacuum may multiply it by number of workers)",
+      "System-wide memory pressure reducing query throughput and cache efficiency (shared_buffers/OS cache eviction)",
+      "If set too low, maintenance spills to disk (temp files), lengthening VACUUM/INDEX builds, increasing I/O, WAL, and energy use",
+      "Unexpected memory usage during concurrent index builds, CLUSTER, or REINDEX if not coordinating job concurrency",
+      "Background autovacuum can inherit this value unless autovacuum_work_mem is set, amplifying memory use"
+    ],
+    "confidence": "\u4f4e"
+  },
+  "wal_level": {
+    "name": "wal_level",
+    "category": "critical",
+    "summary": "Controls how much information is written to the Write-Ahead Log (WAL). Higher levels enable PITR, standby/streaming replication, and logical decoding, at the cost of more WAL volume and I/O.",
+    "guidance": "- For high-performance with PITR/physical replication, set wal_level=replica (default in modern versions). It enables backups/standbys with minimal extra WAL over minimal.\n- Use wal_level=minimal only for single-instance setups without PITR/replication to reduce WAL volume and I/O; changing from replica\u2192minimal requires a restart and will break archiving/standbys.\n- Use wal_level=logical only if you need logical replication/decoding; it increases WAL volume and write amplification.\n- Changing wal_level requires a server restart. After setting replica or logical, also configure archive_mode/archive_command for PITR, and max_wal_senders/hot_standby/replication slots for streaming.\n- Monitor WAL generation (e.g., pg_stat_wal or WAL segment churn) and storage; adjust wal_keep_size and replication slots to prevent retention/back-pressure.\n- For energy efficiency and throughput, prefer replica over logical unless features require it; avoid unnecessary logical level in write-heavy workloads.",
+    "risks": [
+      "Setting too low (minimal) disables WAL archiving and physical replication, breaking PITR and standbys.",
+      "Raising to logical increases WAL volume, I/O, storage, and CPU overhead, reducing throughput and efficiency.",
+      "Changing wal_level requires restart; mis-timed changes can cause downtime.",
+      "Lowering from replica/logical to minimal while archiving/replication is in use can invalidate backups/standbys.",
+      "Underestimating WAL volume at higher levels can exhaust disk space or network bandwidth on replicas.",
+      "Unneeded higher level increases energy usage due to extra write amplification and fsyncs."
+    ],
+    "confidence": "low"
+  },
+  "max_wal_size": {
+    "name": "max_wal_size",
+    "category": "critical",
+    "summary": "Soft upper bound on total size of WAL retained in pg_wal; exceeding it triggers a checkpoint. Larger values reduce checkpoint frequency and I/O spikes, improving throughput on write-heavy systems with sufficient disk.",
+    "guidance": "- Goal: Minimize checkpoint-triggered I/O bursts while avoiding WAL-induced disk pressure and excessive recovery time.\n- Starting point for high-performance on a 1TB volume: 8GB is a reasonable baseline; adjust based on sustained WAL write rate and checkpoint_timeout. Rough sizing: max_wal_size \u2248 1.2\u20132.0 \u00d7 (WAL write rate \u00d7 checkpoint_timeout).\n- Pair with: checkpoint_timeout (to cap time between checkpoints) and checkpoint_completion_target (~0.7\u20130.9) to smooth writes; set min_wal_size (e.g., 1\u20132GB) to keep segments preallocated.\n- Replication/archiving: If using replication slots, set max_slot_wal_keep_size to prevent unbounded WAL growth; ensure wal_keep_size fits standby needs; verify archive_command reliability and available space for archived WAL.\n- Capacity planning: Ensure pg_wal has headroom for at least max_wal_size plus bursts and any backlog from archiving/replication delays. Monitor filesystem free space continuously.\n- Monitoring: Enable log_checkpoints; watch pg_stat_bgwriter (checkpoints_timed vs checkpoints_req). Frequent checkpoints_req implies increase max_wal_size (or improve I/O). Track buffers_checkpoint and checkpoint timings for pressure.\n- Adjustment loop: Increase in steps (e.g., +2\u20134GB) and re-evaluate checkpoint frequency, latency spikes, and restart time. Reassess after bulk loads or workload changes.\n- Energy/perf note: Fewer, smoother checkpoints reduce sync storms and can improve overall efficiency on SSD/NVMe-backed volumes.",
+    "risks": [
+      "Longer crash recovery due to more WAL to replay, increasing restart time.",
+      "Disk space exhaustion if archiving or replicas lag; WAL can grow beyond the soft cap (especially with replication slots or failed archive_command).",
+      "If too large and checkpoint_completion_target is low, checkpoints may run longer and still cause latency spikes.",
+      "Replica catch-up and failover readiness can be delayed with larger WAL gaps.",
+      "If set too small, frequent checkpoints cause I/O spikes and degraded throughput."
+    ],
+    "confidence": "low"
+  },
+  "min_wal_size": {
+    "name": "min_wal_size",
+    "category": "critical",
+    "summary": "Sets the minimum total size of WAL files kept in pg_wal for reuse (recycling) after checkpoints. Higher values reduce WAL file creation/removal churn and smooth write latency under steady or bursty loads at the cost of reserving more disk space.",
+    "guidance": "For high-performance OLTP, set min_wal_size to keep enough segments hot to cover your typical steady-state WAL generation between checkpoints. A practical starting point is 2GB (about 128 segments at the default 16MB wal_segment_size). Ensure max_wal_size is several times larger than min_wal_size (e.g., 3\u201310\u00d7) to avoid premature checkpoints driven by WAL volume; tune max_wal_size separately according to your write rate and checkpoint timing. Monitor pg_wal directory size and pg_stat_wal (or logs) to verify stability and lack of segment churn (frequent create/unlink). Increase min_wal_size further if you observe recurring WAL segment creation during normal operation; decrease only if disk pressure requires it. Note: min_wal_size does not guarantee retention for replication/archiving\u2014use wal_keep_size or replication slots for that.",
+    "risks": [
+      "Reserves additional disk space in pg_wal; on small or thin-provisioned volumes this can contribute to running out of space, causing write failures or downtime.",
+      "Setting it too low leads to frequent WAL segment creation/removal, causing latency spikes, extra fsyncs, and CPU/I/O overhead under load.",
+      "Misinterpreting its purpose: it does not retain WAL for replicas or backups; relying on it for retention can lead to replica or restore failures.",
+      "If set close to or above available quota, can trigger quota breaches or storage alerts even when write activity is low."
+    ],
+    "confidence": "low"
+  },
+  "checkpoint_timeout": {
+    "name": "checkpoint_timeout",
+    "category": "critical",
+    "summary": "Maximum time between automatic WAL checkpoints. A checkpoint may occur earlier if WAL volume reaches max_wal_size. Longer timeouts reduce checkpoint frequency and full-page-write overhead; shorter ones increase write pressure and latency volatility.",
+    "guidance": "High-performance baseline: 15min, paired with a larger max_wal_size so that time-based checkpoints dominate instead of size-based ones. Size max_wal_size to at least 2\u20133x the WAL generated during one checkpoint interval to avoid frequent requested checkpoints. Set checkpoint_completion_target to ~0.9\u20130.95 to smooth I/O. Monitor pg_stat_bgwriter (checkpoints_timed vs checkpoints_req, buffers_checkpoint) and storage latency; if you still see checkpoint-induced jitter, increase checkpoint_timeout incrementally (e.g., 20\u201330min) and raise max_wal_size accordingly. If crash recovery time or disk pressure is a concern, lower the timeout. For heavy analytics/batch systems with ample WAL storage and tolerance for longer recovery, 30\u201360min can further reduce write amplification and improve throughput/energy efficiency. Change requires reload (SIGHUP).",
+    "risks": [
+      "Too small: frequent checkpoints increase write amplification and WAL volume (more full-page images), causing I/O spikes, throughput loss, higher CPU and energy use.",
+      "Too large: longer crash recovery and restart times due to more WAL to replay, increasing potential downtime after failure.",
+      "If max_wal_size is not increased proportionally, size-based checkpoints will still trigger frequently (checkpoints_req high), reintroducing latency spikes.",
+      "Insufficient WAL/archival capacity with longer intervals can cause storage pressure and backlogs in archiving/replication pipelines."
+    ],
+    "confidence": "medium"
+  },
+  "checkpoint_completion_target": {
+    "name": "checkpoint_completion_target",
+    "category": "critical",
+    "summary": "Fraction of the checkpoint interval over which PostgreSQL spreads checkpoint writes. Higher values smooth write I/O to reduce latency spikes; lower values push more writes into short bursts.",
+    "guidance": "Range: 0.0\u20131.0. For high-performance, latency-sensitive systems, start at 0.9 (as proposed) to smooth checkpoint I/O. Ensure checkpoints are primarily time-driven, not WAL-size-driven: increase max_wal_size if checkpoints_req is high in pg_stat_bgwriter. Monitor logs and pg_stat_bgwriter for checkpoint_write_time, checkpoint_sync_time, buffers_checkpoint, and whether checkpoints repeatedly miss the target; if you see end-of-interval write bursts or missed targets under heavy load, reduce to 0.7\u20130.8 or improve storage throughput. Avoid very low values (near 0) because they cause large write bursts and client latency spikes. Change requires a config reload (SIGHUP), not a restart. On both HDD and SSD/NVMe, higher targets generally reduce tail latency and I/O jitter; they may slightly increase background write activity but improve overall stability.",
+    "risks": [
+      "Too low a value concentrates writes into short bursts at checkpoint start, causing severe latency spikes and reduced throughput.",
+      "Too high a value can fail to finish in time under bursty write loads, forcing last-minute catch-up writes and latency spikes.",
+      "If WAL growth frequently triggers checkpoints (small max_wal_size), the smoothing effect diminishes and write bursts reappear.",
+      "Misalignment with OS writeback settings can still cause jitter; may require kernel dirty writeback tuning to avoid stalls.",
+      "Prolonged background writes from very high targets can marginally increase total I/O/energy use if storage is already saturated."
+    ],
+    "confidence": "low"
+  }
+}
+
+SYSTEM RESOURCES (use for sizing decisions):
+{
+  "cpu": {
+    "model_name": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
+    "vendor_id": "GenuineIntel",
+    "logical_cpus": 12,
+    "cores_per_socket": 6,
+    "sockets": 1,
+    "threads_per_core": 2,
+    "arch": "x86_64",
+    "flags": [
+      "fpu",
+      "vme",
+      "de",
+      "pse",
+      "tsc",
+      "msr",
+      "pae",
+      "mce",
+      "cx8",
+      "apic",
+      "sep",
+      "mtrr",
+      "pge",
+      "mca",
+      "cmov",
+      "pat",
+      "pse36",
+      "clflush",
+      "mmx",
+      "fxsr",
+      "sse",
+      "sse2",
+      "ss",
+      "ht",
+      "syscall",
+      "nx",
+      "pdpe1gb",
+      "rdtscp",
+      "lm",
+      "constant_tsc",
+      "arch_perfmon",
+      "rep_good",
+      "nopl",
+      "xtopology",
+      "cpuid",
+      "tsc_known_freq",
+      "pni",
+      "pclmulqdq",
+      "vmx",
+      "ssse3",
+      "fma",
+      "cx16",
+      "pdcm",
+      "pcid",
+      "sse4_1",
+      "sse4_2",
+      "movbe",
+      "popcnt",
+      "aes",
+      "xsave",
+      "avx",
+      "f16c",
+      "rdrand",
+      "hypervisor",
+      "lahf_lm",
+      "abm",
+      "3dnowprefetch",
+      "pti",
+      "ssbd",
+      "ibrs",
+      "ibpb",
+      "stibp",
+      "tpr_shadow",
+      "ept",
+      "vpid",
+      "ept_ad",
+      "fsgsbase",
+      "bmi1",
+      "hle",
+      "avx2",
+      "smep",
+      "bmi2",
+      "erms",
+      "invpcid",
+      "rtm",
+      "rdseed",
+      "adx",
+      "smap",
+      "clflushopt",
+      "xsaveopt",
+      "xsavec",
+      "xgetbv1",
+      "xsaves",
+      "vnmi",
+      "md_clear",
+      "flush_l1d",
+      "arch_capabilities"
+    ]
+  },
+  "memory": {
+    "total_bytes": 16732340224,
+    "available_bytes": 12929703936,
+    "swap_total_bytes": 4294967296,
+    "swap_free_bytes": 2325553152
+  },
+  "disks": [
+    {
+      "device": "/dev/sda",
+      "type": "hdd",
+      "size_gb": 0.38,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdb",
+      "type": "hdd",
+      "size_gb": 0.18,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdc",
+      "type": "hdd",
+      "size_gb": 4,
+      "fs": null,
+      "mountpoint": "[SWAP]",
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdd",
+      "type": "hdd",
+      "size_gb": 1024,
+      "fs": null,
+      "mountpoint": "/",
+      "used_percent": 3
+    },
+    {
+      "device": "/dev/sde",
+      "type": "hdd",
+      "size_gb": 0.14,
+      "fs": null,
+      "mountpoint": "/mnt/wsl/docker-desktop/docker-desktop-user-distro",
+      "used_percent": 55
+    },
+    {
+      "device": "/dev/sdf",
+      "type": "hdd",
+      "size_gb": 1024,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    }
+  ],
+  "kernel": {
+    "release": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "uptime": {
+    "seconds": 137820,
+    "load_avg": [
+      0.61,
+      1.77,
+      1.14
+    ]
+  }
+}
+
+CURRENT SYSTEM LOAD (at discovery time):
+- Load Average: 0.45 (1min), 1.52 (5min)
+- Memory Used: 21.17%
+
+NOTE: If system is under high load, prefer conservative buffer sizes and connection limits.
+
+TASK: Map planning parameters to concrete configuration values.
+
+RULES:
+- Use retrieval guidance to determine optimal values
+- SIZE parameters based on SYSTEM RESOURCES:
+  - worker_processes/threads: based on logical_cpus
+  - connections/buffers: based on memory
+- CRITICAL: Use the NATIVE configuration syntax for postgresql
+  - Each software has its own config format - do NOT mix syntaxes
+  - Apache httpd: uses directives like "ServerRoot", "Listen", "<VirtualHost>", "<Directory>" blocks
+  - nginx: uses directives like "worker_processes", "events {}", "http {}", "server {}" blocks
+  - MySQL/MariaDB: uses [mysqld] sections with key=value format
+  - PostgreSQL: uses key = value format in postgresql.conf
+  - Do NOT use nginx syntax (like "worker_connections;") for Apache
+  - Do NOT use Apache syntax (like "<VirtualHost>") for nginx
+- For docker: use environment variables or config mounts
+- If OPTIMIZATION FEEDBACK is provided, use it to select improved parameter values
+
+OUTPUT (JSON only, no explanations):
+{
+  "parameters": [
+    {
+      "name": "<parameter name>",
+      "category": "critical" | "recommended",
+      "value": "<concrete value>",
+      "location": "<config file path or env var>",
+      "format": "<how to set this, e.g. 'worker_processes 4;'>"
+    }
+  ]
+}
+
+============================================================
+SECTOR_PARAMETERS_OUTPUT
+============================================================
+{
+  "parameters": [
+    {
+      "name": "max_connections",
+      "category": "critical",
+      "value": "100",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_connections = 100"
+    },
+    {
+      "name": "shared_buffers",
+      "category": "critical",
+      "value": "4GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "shared_buffers = 4GB"
+    },
+    {
+      "name": "effective_cache_size",
+      "category": "critical",
+      "value": "12GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "effective_cache_size = 12GB"
+    },
+    {
+      "name": "work_mem",
+      "category": "critical",
+      "value": "64MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "work_mem = 64MB"
+    },
+    {
+      "name": "maintenance_work_mem",
+      "category": "critical",
+      "value": "1GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "maintenance_work_mem = 1GB"
+    },
+    {
+      "name": "wal_level",
+      "category": "critical",
+      "value": "replica",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_level = 'replica'"
+    },
+    {
+      "name": "max_wal_size",
+      "category": "critical",
+      "value": "8GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_wal_size = 8GB"
+    },
+    {
+      "name": "min_wal_size",
+      "category": "critical",
+      "value": "2GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "min_wal_size = 2GB"
+    },
+    {
+      "name": "checkpoint_timeout",
+      "category": "critical",
+      "value": "15min",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "checkpoint_timeout = 15min"
+    },
+    {
+      "name": "checkpoint_completion_target",
+      "category": "critical",
+      "value": "0.9",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "checkpoint_completion_target = 0.9"
+    },
+    {
+      "name": "wal_compression",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_compression = on"
+    },
+    {
+      "name": "fsync",
+      "category": "critical",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "fsync = on"
+    },
+    {
+      "name": "full_page_writes",
+      "category": "critical",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "full_page_writes = on"
+    },
+    {
+      "name": "max_worker_processes",
+      "category": "recommended",
+      "value": "12",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_worker_processes = 12"
+    },
+    {
+      "name": "max_parallel_workers",
+      "category": "recommended",
+      "value": "12",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_workers = 12"
+    },
+    {
+      "name": "max_parallel_workers_per_gather",
+      "category": "recommended",
+      "value": "4",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_workers_per_gather = 4"
+    },
+    {
+      "name": "max_parallel_maintenance_workers",
+      "category": "recommended",
+      "value": "4",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_maintenance_workers = 4"
+    },
+    {
+      "name": "autovacuum",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum = on"
+    },
+    {
+      "name": "autovacuum_max_workers",
+      "category": "recommended",
+      "value": "6",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_max_workers = 6"
+    },
+    {
+      "name": "autovacuum_naptime",
+      "category": "recommended",
+      "value": "30s",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_naptime = 30s"
+    },
+    {
+      "name": "autovacuum_vacuum_scale_factor",
+      "category": "recommended",
+      "value": "0.05",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_vacuum_scale_factor = 0.05"
+    },
+    {
+      "name": "autovacuum_analyze_scale_factor",
+      "category": "recommended",
+      "value": "0.02",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_analyze_scale_factor = 0.02"
+    },
+    {
+      "name": "autovacuum_vacuum_cost_limit",
+      "category": "recommended",
+      "value": "3000",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_vacuum_cost_limit = 3000"
+    },
+    {
+      "name": "synchronous_commit",
+      "category": "critical",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "synchronous_commit = on"
+    },
+    {
+      "name": "listen_addresses",
+      "category": "recommended",
+      "value": "*",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "listen_addresses = '*'"
+    },
+    {
+      "name": "port",
+      "category": "recommended",
+      "value": "5432",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "port = 5432"
+    },
+    {
+      "name": "wal_buffers",
+      "category": "recommended",
+      "value": "64MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_buffers = 64MB"
+    },
+    {
+      "name": "effective_io_concurrency",
+      "category": "recommended",
+      "value": "64",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "effective_io_concurrency = 64"
+    },
+    {
+      "name": "random_page_cost",
+      "category": "recommended",
+      "value": "1.2",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "random_page_cost = 1.2"
+    },
+    {
+      "name": "track_io_timing",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "track_io_timing = on"
+    },
+    {
+      "name": "shared_preload_libraries",
+      "category": "recommended",
+      "value": "pg_stat_statements,pg_prewarm",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "shared_preload_libraries = 'pg_stat_statements,pg_prewarm'"
+    },
+    {
+      "name": "pg_stat_statements.max",
+      "category": "recommended",
+      "value": "20000",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "pg_stat_statements.max = 20000"
+    },
+    {
+      "name": "pg_stat_statements.track",
+      "category": "recommended",
+      "value": "all",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "pg_stat_statements.track = 'all'"
+    },
+    {
+      "name": "jit",
+      "category": "recommended",
+      "value": "off",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "jit = off"
+    },
+    {
+      "name": "bgwriter_lru_maxpages",
+      "category": "recommended",
+      "value": "1000",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "bgwriter_lru_maxpages = 1000"
+    },
+    {
+      "name": "bgwriter_lru_multiplier",
+      "category": "recommended",
+      "value": "4.0",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "bgwriter_lru_multiplier = 4.0"
+    },
+    {
+      "name": "default_statistics_target",
+      "category": "recommended",
+      "value": "200",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "default_statistics_target = 200"
+    },
+    {
+      "name": "temp_file_limit",
+      "category": "recommended",
+      "value": "8GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "temp_file_limit = 8GB"
+    },
+    {
+      "name": "checkpoint_flush_after",
+      "category": "recommended",
+      "value": "8MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "checkpoint_flush_after = 8MB"
+    },
+    {
+      "name": "wal_writer_delay",
+      "category": "recommended",
+      "value": "20ms",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_writer_delay = 20ms"
+    },
+    {
+      "name": "tcp_keepalives_idle",
+      "category": "recommended",
+      "value": "120",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "tcp_keepalives_idle = 120"
+    },
+    {
+      "name": "tcp_keepalives_interval",
+      "category": "recommended",
+      "value": "30",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "tcp_keepalives_interval = 30"
+    },
+    {
+      "name": "tcp_keepalives_count",
+      "category": "recommended",
+      "value": "5",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "tcp_keepalives_count = 5"
+    },
+    {
+      "name": "logging_collector",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "logging_collector = on"
+    },
+    {
+      "name": "log_directory",
+      "category": "recommended",
+      "value": "/var/log/postgresql",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_directory = '/var/log/postgresql'"
+    },
+    {
+      "name": "log_filename",
+      "category": "recommended",
+      "value": "postgresql-%Y-%m-%d_%H%M%S.log",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'"
+    },
+    {
+      "name": "log_line_prefix",
+      "category": "recommended",
+      "value": "%m [%p] %q%u@%d ",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_line_prefix = '%m [%p] %q%u@%d '"
+    },
+    {
+      "name": "log_min_duration_statement",
+      "category": "recommended",
+      "value": "500ms",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_min_duration_statement = 500ms"
+    },
+    {
+      "name": "log_checkpoints",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_checkpoints = on"
+    },
+    {
+      "name": "log_autovacuum_min_duration",
+      "category": "recommended",
+      "value": "10s",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_autovacuum_min_duration = 10s"
+    },
+    {
+      "name": "idle_in_transaction_session_timeout",
+      "category": "recommended",
+      "value": "10min",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "idle_in_transaction_session_timeout = 10min"
+    }
+  ]
+}
+
+============================================================
+SECTOR_CONFIG_FILES_PROMPT
+============================================================
+You are a configuration file generator.
+
+CONTEXT:
+- Target software: postgresql
+- Deployment mode: docker-compose
+- Working directory: /home/lukas/uni/ma-audit/runs/test_results/postgresql/run_03_mod_no_pm/deploy
+- Parameters to include: [
+  {
+    "name": "max_connections",
+    "category": "critical",
+    "value": "100",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "max_connections = 100"
+  },
+  {
+    "name": "shared_buffers",
+    "category": "critical",
+    "value": "4GB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "shared_buffers = 4GB"
+  },
+  {
+    "name": "effective_cache_size",
+    "category": "critical",
+    "value": "12GB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "effective_cache_size = 12GB"
+  },
+  {
+    "name": "work_mem",
+    "category": "critical",
+    "value": "64MB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "work_mem = 64MB"
+  },
+  {
+    "name": "maintenance_work_mem",
+    "category": "critical",
+    "value": "1GB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "maintenance_work_mem = 1GB"
+  },
+  {
+    "name": "wal_level",
+    "category": "critical",
+    "value": "replica",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "wal_level = 'replica'"
+  },
+  {
+    "name": "max_wal_size",
+    "category": "critical",
+    "value": "8GB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "max_wal_size = 8GB"
+  },
+  {
+    "name": "min_wal_size",
+    "category": "critical",
+    "value": "2GB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "min_wal_size = 2GB"
+  },
+  {
+    "name": "checkpoint_timeout",
+    "category": "critical",
+    "value": "15min",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "checkpoint_timeout = 15min"
+  },
+  {
+    "name": "checkpoint_completion_target",
+    "category": "critical",
+    "value": "0.9",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "checkpoint_completion_target = 0.9"
+  },
+  {
+    "name": "wal_compression",
+    "category": "recommended",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "wal_compression = on"
+  },
+  {
+    "name": "fsync",
+    "category": "critical",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "fsync = on"
+  },
+  {
+    "name": "full_page_writes",
+    "category": "critical",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "full_page_writes = on"
+  },
+  {
+    "name": "max_worker_processes",
+    "category": "recommended",
+    "value": "12",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "max_worker_processes = 12"
+  },
+  {
+    "name": "max_parallel_workers",
+    "category": "recommended",
+    "value": "12",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "max_parallel_workers = 12"
+  },
+  {
+    "name": "max_parallel_workers_per_gather",
+    "category": "recommended",
+    "value": "4",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "max_parallel_workers_per_gather = 4"
+  },
+  {
+    "name": "max_parallel_maintenance_workers",
+    "category": "recommended",
+    "value": "4",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "max_parallel_maintenance_workers = 4"
+  },
+  {
+    "name": "autovacuum",
+    "category": "recommended",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "autovacuum = on"
+  },
+  {
+    "name": "autovacuum_max_workers",
+    "category": "recommended",
+    "value": "6",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "autovacuum_max_workers = 6"
+  },
+  {
+    "name": "autovacuum_naptime",
+    "category": "recommended",
+    "value": "30s",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "autovacuum_naptime = 30s"
+  },
+  {
+    "name": "autovacuum_vacuum_scale_factor",
+    "category": "recommended",
+    "value": "0.05",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "autovacuum_vacuum_scale_factor = 0.05"
+  },
+  {
+    "name": "autovacuum_analyze_scale_factor",
+    "category": "recommended",
+    "value": "0.02",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "autovacuum_analyze_scale_factor = 0.02"
+  },
+  {
+    "name": "autovacuum_vacuum_cost_limit",
+    "category": "recommended",
+    "value": "3000",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "autovacuum_vacuum_cost_limit = 3000"
+  },
+  {
+    "name": "synchronous_commit",
+    "category": "critical",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "synchronous_commit = on"
+  },
+  {
+    "name": "listen_addresses",
+    "category": "recommended",
+    "value": "*",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "listen_addresses = '*'"
+  },
+  {
+    "name": "port",
+    "category": "recommended",
+    "value": "5432",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "port = 5432"
+  },
+  {
+    "name": "wal_buffers",
+    "category": "recommended",
+    "value": "64MB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "wal_buffers = 64MB"
+  },
+  {
+    "name": "effective_io_concurrency",
+    "category": "recommended",
+    "value": "64",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "effective_io_concurrency = 64"
+  },
+  {
+    "name": "random_page_cost",
+    "category": "recommended",
+    "value": "1.2",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "random_page_cost = 1.2"
+  },
+  {
+    "name": "track_io_timing",
+    "category": "recommended",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "track_io_timing = on"
+  },
+  {
+    "name": "shared_preload_libraries",
+    "category": "recommended",
+    "value": "pg_stat_statements,pg_prewarm",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "shared_preload_libraries = 'pg_stat_statements,pg_prewarm'"
+  },
+  {
+    "name": "pg_stat_statements.max",
+    "category": "recommended",
+    "value": "20000",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "pg_stat_statements.max = 20000"
+  },
+  {
+    "name": "pg_stat_statements.track",
+    "category": "recommended",
+    "value": "all",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "pg_stat_statements.track = 'all'"
+  },
+  {
+    "name": "jit",
+    "category": "recommended",
+    "value": "off",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "jit = off"
+  },
+  {
+    "name": "bgwriter_lru_maxpages",
+    "category": "recommended",
+    "value": "1000",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "bgwriter_lru_maxpages = 1000"
+  },
+  {
+    "name": "bgwriter_lru_multiplier",
+    "category": "recommended",
+    "value": "4.0",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "bgwriter_lru_multiplier = 4.0"
+  },
+  {
+    "name": "default_statistics_target",
+    "category": "recommended",
+    "value": "200",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "default_statistics_target = 200"
+  },
+  {
+    "name": "temp_file_limit",
+    "category": "recommended",
+    "value": "8GB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "temp_file_limit = 8GB"
+  },
+  {
+    "name": "checkpoint_flush_after",
+    "category": "recommended",
+    "value": "8MB",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "checkpoint_flush_after = 8MB"
+  },
+  {
+    "name": "wal_writer_delay",
+    "category": "recommended",
+    "value": "20ms",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "wal_writer_delay = 20ms"
+  },
+  {
+    "name": "tcp_keepalives_idle",
+    "category": "recommended",
+    "value": "120",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "tcp_keepalives_idle = 120"
+  },
+  {
+    "name": "tcp_keepalives_interval",
+    "category": "recommended",
+    "value": "30",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "tcp_keepalives_interval = 30"
+  },
+  {
+    "name": "tcp_keepalives_count",
+    "category": "recommended",
+    "value": "5",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "tcp_keepalives_count = 5"
+  },
+  {
+    "name": "logging_collector",
+    "category": "recommended",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "logging_collector = on"
+  },
+  {
+    "name": "log_directory",
+    "category": "recommended",
+    "value": "/var/log/postgresql",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "log_directory = '/var/log/postgresql'"
+  },
+  {
+    "name": "log_filename",
+    "category": "recommended",
+    "value": "postgresql-%Y-%m-%d_%H%M%S.log",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "log_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'"
+  },
+  {
+    "name": "log_line_prefix",
+    "category": "recommended",
+    "value": "%m [%p] %q%u@%d ",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "log_line_prefix = '%m [%p] %q%u@%d '"
+  },
+  {
+    "name": "log_min_duration_statement",
+    "category": "recommended",
+    "value": "500ms",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "log_min_duration_statement = 500ms"
+  },
+  {
+    "name": "log_checkpoints",
+    "category": "recommended",
+    "value": "on",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "log_checkpoints = on"
+  },
+  {
+    "name": "log_autovacuum_min_duration",
+    "category": "recommended",
+    "value": "10s",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "log_autovacuum_min_duration = 10s"
+  },
+  {
+    "name": "idle_in_transaction_session_timeout",
+    "category": "recommended",
+    "value": "10min",
+    "location": "/var/lib/postgresql/data/postgresql.conf",
+    "format": "idle_in_transaction_session_timeout = 10min"
+  }
+]
+
+SYSTEM RESOURCES (use for sizing in config):
+{
+  "cpu": {
+    "model_name": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
+    "vendor_id": "GenuineIntel",
+    "logical_cpus": 12,
+    "cores_per_socket": 6,
+    "sockets": 1,
+    "threads_per_core": 2,
+    "arch": "x86_64",
+    "flags": [
+      "fpu",
+      "vme",
+      "de",
+      "pse",
+      "tsc",
+      "msr",
+      "pae",
+      "mce",
+      "cx8",
+      "apic",
+      "sep",
+      "mtrr",
+      "pge",
+      "mca",
+      "cmov",
+      "pat",
+      "pse36",
+      "clflush",
+      "mmx",
+      "fxsr",
+      "sse",
+      "sse2",
+      "ss",
+      "ht",
+      "syscall",
+      "nx",
+      "pdpe1gb",
+      "rdtscp",
+      "lm",
+      "constant_tsc",
+      "arch_perfmon",
+      "rep_good",
+      "nopl",
+      "xtopology",
+      "cpuid",
+      "tsc_known_freq",
+      "pni",
+      "pclmulqdq",
+      "vmx",
+      "ssse3",
+      "fma",
+      "cx16",
+      "pdcm",
+      "pcid",
+      "sse4_1",
+      "sse4_2",
+      "movbe",
+      "popcnt",
+      "aes",
+      "xsave",
+      "avx",
+      "f16c",
+      "rdrand",
+      "hypervisor",
+      "lahf_lm",
+      "abm",
+      "3dnowprefetch",
+      "pti",
+      "ssbd",
+      "ibrs",
+      "ibpb",
+      "stibp",
+      "tpr_shadow",
+      "ept",
+      "vpid",
+      "ept_ad",
+      "fsgsbase",
+      "bmi1",
+      "hle",
+      "avx2",
+      "smep",
+      "bmi2",
+      "erms",
+      "invpcid",
+      "rtm",
+      "rdseed",
+      "adx",
+      "smap",
+      "clflushopt",
+      "xsaveopt",
+      "xsavec",
+      "xgetbv1",
+      "xsaves",
+      "vnmi",
+      "md_clear",
+      "flush_l1d",
+      "arch_capabilities"
+    ]
+  },
+  "memory": {
+    "total_bytes": 16732340224,
+    "available_bytes": 12929703936,
+    "swap_total_bytes": 4294967296,
+    "swap_free_bytes": 2325553152
+  },
+  "disks": [
+    {
+      "device": "/dev/sda",
+      "type": "hdd",
+      "size_gb": 0.38,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdb",
+      "type": "hdd",
+      "size_gb": 0.18,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdc",
+      "type": "hdd",
+      "size_gb": 4,
+      "fs": null,
+      "mountpoint": "[SWAP]",
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdd",
+      "type": "hdd",
+      "size_gb": 1024,
+      "fs": null,
+      "mountpoint": "/",
+      "used_percent": 3
+    },
+    {
+      "device": "/dev/sde",
+      "type": "hdd",
+      "size_gb": 0.14,
+      "fs": null,
+      "mountpoint": "/mnt/wsl/docker-desktop/docker-desktop-user-distro",
+      "used_percent": 55
+    },
+    {
+      "device": "/dev/sdf",
+      "type": "hdd",
+      "size_gb": 1024,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    }
+  ],
+  "kernel": {
+    "release": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "uptime": {
+    "seconds": 137820,
+    "load_avg": [
+      0.61,
+      1.77,
+      1.14
+    ]
+  }
+}
+
+CURRENT SYSTEM LOAD (at discovery time):
+- Load Average: 0.45 (1min), 1.52 (5min)
+- Memory Used: 21.17%
+
+NOTE: If system is under high load, prefer conservative buffer sizes and connection limits.
+
+TASK: Generate COMPLETE, FUNCTIONAL configuration files.
+
+CRITICAL RULES:
+- CRITICAL: Use the CORRECT NATIVE configuration syntax for postgresql
+- Each software has its own config format - research and use the correct one
+- Do NOT mix syntaxes between different software (e.g., no nginx syntax for Apache)
+
+BARE-METAL CONFIGURATION STRATEGY:
+For bare-metal mode on Debian/Ubuntu, EXTEND the existing system config:
+- Create a supplementary config file with just your tuning parameters
+- Let the system's existing config handle modules, logging, ports, etc.
+- This avoids breaking the system's modular configuration structure
+- NEVER try to change/switch modules that are already loaded (e.g., don't switch Apache MPM)
+
+Examples of this approach:
+- Apache: create custom-performance.conf for /etc/apache2/conf-available/ (enable with a2enconf)
+  - Do NOT use a2enmod/a2dismod to change MPM - use the existing one (usually mpm_event)
+  - Wrap MPM settings in <IfModule mpm_event_module> to work with whatever is active
+- nginx: can replace nginx.conf since it's typically a single file
+- MySQL: create custom.cnf for /etc/mysql/conf.d/
+- PostgreSQL: can modify postgresql.conf or use conf.d includes
+
+DOCKER CONFIGURATION STRATEGY:
+For docker/docker-compose mode, generate COMPLETE standalone config files:
+- The container has no pre-existing config, so provide everything needed
+- Include all necessary settings, modules, ports, etc.
+- Do NOT use system paths (like /var/log/apache2/) - use Docker image paths
+
+CRITICAL - MOUNT CONFIG FILES IN DOCKER-COMPOSE.YML:
+When you generate config files, you MUST mount them in docker-compose.yml!
+If you don't mount the config file, your settings will NOT be applied!
+
+SOFTWARE-SPECIFIC DOCKER CONFIG MOUNT RULES:
+=============================================
+
+NGINX:
+  volumes:
+    - ./nginx.conf:/etc/nginx/nginx.conf:ro
+  # Simple mount, no special handling needed
+
+APACHE/HTTPD:
+  volumes:
+    - ./httpd.conf:/usr/local/apache2/conf/httpd.conf:ro
+  # Use /usr/local/apache2/ paths (NOT /etc/apache2/)
+  # Config MUST include: LoadModule mpm_event_module, ServerRoot, Listen directive
+
+MARIADB:
+  volumes:
+    - ./mariadb.cnf:/etc/mysql/my.cnf:ro
+  environment:
+    MARIADB_ROOT_PASSWORD: yourpassword  # or MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+  # Config uses [mysqld] section syntax
+
+MYSQL:
+  volumes:
+    - ./mysql.cnf:/etc/mysql/my.cnf:ro
+  environment:
+    MYSQL_ROOT_PASSWORD: yourpassword  # or MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+  # Config uses [mysqld] section syntax
+
+POSTGRESQL - SPECIAL HANDLING REQUIRED:
+  volumes:
+    - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro   # NOT /var/lib/postgresql/data/!
+  command: postgres -c config_file=/etc/postgresql/postgresql.conf
+  environment:
+    POSTGRES_PASSWORD: yourpassword
+  # PostgreSQL initializes /var/lib/postgresql/data/ itself - CANNOT mount config there!
+  # The 'command' directive is MANDATORY - without it PostgreSQL IGNORES your config!
+
+REDIS:
+  volumes:
+    - ./redis.conf:/usr/local/etc/redis/redis.conf:ro
+  command: redis-server /usr/local/etc/redis/redis.conf
+  # Redis also needs explicit command to use custom config
+
+DOCKER CONFIG FILE RULES:
+- Do NOT use paths that don't exist in the container (e.g., /var/log/mariadb/ does NOT exist!)
+- For logging: Use the container's default log path OR disable file logging (logs go to 'docker logs')
+- Do NOT use '!includedir' for system paths - Docker containers have different directory structures
+- Keep config files self-contained - don't rely on system config includes
+
+REFERENCE: DEFAULT CONFIG FROM DOCKER IMAGE
+============================================
+Below is the DEFAULT working configuration from the postgresql Docker image.
+Use this as your BASE STRUCTURE - it contains all required directives.
+Add your performance parameters to this base, do not start from scratch.
+
+```
+# -----------------------------
+# PostgreSQL configuration file
+# -----------------------------
+#
+# This file consists of lines of the form:
+#
+#   name = value
+#
+# (The "=" is optional.)  Whitespace may be used.  Comments are introduced with
+# "#" anywhere on a line.  The complete list of parameter names and allowed
+# values can be found in the PostgreSQL documentation.
+#
+# The commented-out settings shown in this file represent the default values.
+# Re-commenting a setting is NOT sufficient to revert it to the default value;
+# you need to reload the server.
+#
+# This file is read on server startup and when the server receives a SIGHUP
+# signal.  If you edit the file on a running system, you have to SIGHUP the
+# server for the changes to take effect, run "pg_ctl reload", or execute
+# "SELECT pg_reload_conf()".  Some parameters, which are marked below,
+# require a server shutdown and restart to take effect.
+#
+# Any parameter can also be given as a command-line option to the server, e.g.,
+# "postgres -c log_connections=all".  Some parameters can be changed at run time
+# with the "SET" SQL command.
+#
+# Memory units:  B  = bytes            Time units:  us  = microseconds
+#                kB = kilobytes                     ms  = milliseconds
+#                MB = megabytes                     s   = seconds
+#                GB = gigabytes                     min = minutes
+#                TB = terabytes                     h   = hours
+#                                                   d   = days
+
+
+#------------------------------------------------------------------------------
+# FILE LOCATIONS
+#------------------------------------------------------------------------------
+
+# The default values of these variables are driven from the -D command-line
+# option or PGDATA environment variable, represented here as ConfigDir.
+
+#data_directory = 'ConfigDir'		# use data in another directory
+					# (change requires restart)
+#hba_file = 'ConfigDir/pg_hba.conf'	# host-based authenticat
+... [truncated]
+```
+
+CRITICAL: Your config MUST include the essential elements from the reference above.
+Do NOT generate a minimal config - use the reference as your starting point.
+
+
+DOCKER ENVIRONMENT VARIABLES (OFFICIAL DOCUMENTATION)
+======================================================
+Below are the OFFICIAL environment variables for the postgresql Docker image.
+Use ONLY these variable names in docker-compose.yml - do NOT invent your own!
+
+## Environment Variables
+
+The PostgreSQL image uses several environment variables which are easy to miss. The only variable required is `POSTGRES_PASSWORD`, the rest are optional.
+
+**Warning**: the Docker specific variables will only have an effect if you start the container with a data directory that is empty; any pre-existing database will be left untouched on container startup.
+
+### `POSTGRES_PASSWORD`
+
+This environment variable is required for you to use the PostgreSQL image. It must not be empty or undefined. This environment variable sets the superuser password for PostgreSQL. The default superuser is defined by the `POSTGRES_USER` environment variable.
+
+**Note 1:** The PostgreSQL image sets up `trust` authentication locally so you may notice a password is not required when connecting from `localhost` (inside the same container). However, a password will be required if connecting from a different host/container.
+
+**Note 2:** This variable defines the superuser password in the PostgreSQL instance, as set by the `initdb` script during initial container startup. It has no effect on the `PGPASSWORD` environment variable that may be used by the `psql` client at runtime, as described at [https://www.postgresql.org/docs/14/libpq-envars.html](https://www.postgresql.org/docs/14/libpq-envars.html). `PGPASSWORD`, if used, will be specified as a separate environment variable.
+
+### `POSTGRES_USER`
+
+This optional environment variable is used in conjunction with `POSTGRES_PASSWORD` to set a user and its password. This variable will create the specified user with superuser power and a database with the same name. If it is not specified, then the default user of `postgres` will be used.
+
+Be aware that if this parameter is specified, PostgreSQL will still show `The files belonging to this database system will be owned by user "postgres"` during initialization. This refers to the Linux system user (from `/etc/passwd` in the image) that the `postgres` daemon runs as, and as such is unrelated to the `POSTGRES_USER` option. See the section titled "Arbitrary `--user` Notes" for more details.
+
+### `POSTGRES_DB`
+
+This optional environment variable can be used to define a different name for the default database that is created when the image is first started. If it is not specified, then the value of `POSTGRES_USER` will be used.
+
+### `POSTGRES_INITDB_ARGS`
+
+This optional environment variable can be used to send arguments to `postgres initdb`. The value is a space separated string of arguments as `postgres initdb` would expect them. This is useful for adding functionality like data page checksums: `-e POSTGRES_INITDB_ARGS="--data-checksums"`.
+
+### `POSTGRES_INITDB_WALDIR`
+
+This optional environment variable can be used to define another location for the Postgres transaction log. By default the transaction log is stored in a subdirectory of the main Postgres data folder (`PGDATA`). Sometimes it can be desireable to store the transaction log in a different directory which may be backed by storage with different performance or reliability characteristics.
+
+**Note:** on PostgreSQL 9.x, this variable is `POSTGRES_INITDB_XLOGDIR` (reflecting [the changed name of the `--xlogdir` flag to `--waldir` in PostgreSQL 10+](https://wiki.postgresql.org/wiki/New_in_postgres_10#Renaming_of_.22xlog.22_to_.22wal.22_Globally_.28and_location.2Flsn.29)).
+
+### `POSTGRES_HOST_AUTH_METHOD`
+
+This optional variable can be used to control the `auth-method` for `host` connections for `all` databases, `all` users, and `all` addresses. If unspecified then [`scram-sha-256` password authentication](https://www.postgresql.org/docs/14/auth-password.html) is used (in 14+; `md5` in older releases). On an uninitialized database, this will populate `pg_hba.conf` via this approximate line:
+
+```console
+echo "host all all all $POSTGRES_HOST_AUTH_METHOD" >> pg_hba.conf
+```
+
+See the PostgreSQL documentation on [`pg_hba.conf`](https://www.postgresql.org/docs/14/auth-pg-hba-conf.html) for mor
+... [truncated]
+
+CRITICAL ENVIRONMENT VARIABLE RULES:
+- Use the EXACT variable names from the documentation above
+- MariaDB: Use MARIADB_ROOT_PASSWORD or MARIADB_ALLOW_EMPTY_ROOT_PASSWORD (NOT MYSQLD_*)
+- MySQL: Use MYSQL_ROOT_PASSWORD or MYSQL_ALLOW_EMPTY_PASSWORD (NOT MYSQLD_*)
+- PostgreSQL: Use POSTGRES_PASSWORD or POSTGRES_HOST_AUTH_METHOD (NOT POSTGRESQL_*)
+- Invalid environment variables will cause container startup failures!
+
+GENERAL RULES:
+- Do NOT reference files that don't exist (e.g., SSL certs)
+- Use HTTP only unless you generate self-signed certs
+- Include comments explaining parameter choices
+- Apply the PARAMETERS with their specified values
+- Size buffers and limits based on SYSTEM RESOURCES
+
+ABSOLUTELY NO PLACEHOLDER TEXT:
+- The "content" field MUST contain the FULL, ACTUAL, VALID file content
+- Do NOT use phrases like "<content ... as shown above>", "<corrected content>", or similar
+- Do NOT reference other sections with "as shown above" or "as described earlier"
+- Every config file must be COMPLETE and ready to be written directly to disk
+- If you are unsure what content to generate, generate a valid minimal config - NEVER a placeholder
+
+FILE PATH RULES (CRITICAL):
+- ALL config file paths MUST be inside the working directory: /home/lukas/uni/ma-audit/runs/test_results/postgresql/run_03_mod_no_pm/deploy
+- Do NOT use system paths like /etc/apache2/, /etc/nginx/, /etc/mysql/
+- For bare-metal: the steps will copy files from working_dir to system paths with sudo
+- For docker: the docker-compose.yml will mount files from working_dir into the container
+
+For docker-compose mode, generate a complete docker-compose.yml in the working directory.
+IMPORTANT: Always include 'container_name: postgresql' in the docker-compose.yml service definition.
+This ensures predictable container names for validation steps.
+
+OUTPUT (JSON only, no explanations):
+{
+  "config_files": [
+    {
+      "path": "<absolute file path>",
+      "content": "<complete file content>",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ]
+}
+
+============================================================
+SECTOR_CONFIG_FILES_OUTPUT
+============================================================
+{
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_03_mod_no_pm/deploy/postgresql.conf",
+      "content": "# -----------------------------\n# PostgreSQL configuration file\n# -----------------------------\n#\n# This file consists of lines of the form:\n#   name = value\n# (The \"=\" is optional.)  Whitespace may be used.  Comments are introduced with\n# \"#\" anywhere on a line.  The complete list of parameter names and allowed\n# values can be found in the PostgreSQL documentation.\n#\n# The commented-out settings shown in this file represent the default values.\n# Re-commenting a setting is NOT sufficient to revert it to the default value;\n# you need to reload the server.\n#\n# This file is read on server startup and when the server receives a SIGHUP\n# signal.  If you edit the file on a running system, you have to SIGHUP the\n# server for the changes to take effect, run \"pg_ctl reload\", or execute\n# \"SELECT pg_reload_conf()\".  Some parameters, which are marked below,\n# require a server shutdown and restart to take effect.\n#\n# Memory units:  B  = bytes            Time units:  us  = microseconds\n#                kB = kilobytes                     ms  = milliseconds\n#                MB = megabytes                     s   = seconds\n#                GB = gigabytes                     min = minutes\n#                TB = terabytes                     h   = hours\n#                                                   d   = days\n#\n# This configuration is tailored for a Docker container environment and sized\n# based on a host with 12 logical CPUs and ~16GB RAM.\n\n\n#------------------------------------------------------------------------------\n# FILE LOCATIONS\n#------------------------------------------------------------------------------\n# The default values of these variables are driven from the -D command-line\n# option or PGDATA environment variable, represented here as ConfigDir.\n#data_directory = 'ConfigDir'                 # (change requires restart)\n#hba_file = 'ConfigDir/pg_hba.conf'\n#ident_file = 'ConfigDir/pg_ident.conf'\n#external_pid_file = ''\n\n\n#------------------------------------------------------------------------------\n# CONNECTIONS AND AUTHENTICATION\n#------------------------------------------------------------------------------\n# - Connection Settings -\nlisten_addresses = '*'            # allow remote connections (Docker networking)\nport = 5432\nmax_connections = 100\n#superuser_reserved_connections = 3\n#unix_socket_directories = '/var/run/postgresql'\n#unix_socket_permissions = 0777\n\n# - TCP Keepalives -\ntcp_keepalives_idle = 120\ntcp_keepalives_interval = 30\ntcp_keepalives_count = 5\n\n# - Authentication -\n# authentication is controlled by pg_hba.conf in the data directory\n\n\n#------------------------------------------------------------------------------\n# RESOURCE USAGE (except WAL)\n#------------------------------------------------------------------------------\n# - Memory -\nshared_buffers = 4GB\nwork_mem = 64MB\nmaintenance_work_mem = 1GB\n#huge_pages = try\n#effective_cache_size is a planner hint, not actual allocation\neffective_cache_size = 12GB\n\n# - Background Writer -\nbgwriter_lru_maxpages = 1000\nbgwriter_lru_multiplier = 4.0\n\n# - Asynchronous Behavior -\n#effective_io_concurrency is beneficial on systems with capable storage\n# (In WSL2/virtualized environments it is usually safe.)\neffective_io_concurrency = 64\n\n# - JIT -\njit = off\n\n\n#------------------------------------------------------------------------------\n# WRITE AHEAD LOG\n#------------------------------------------------------------------------------\nwal_level = 'replica'              # required for replication and PITR\nfsync = on                         # durable writes\nfull_page_writes = on\nwal_buffers = 64MB\nwal_compression = on\nwal_writer_delay = 20ms\n\n# - Checkpoints -\ncheckpoint_timeout = 15min\ncheckpoint_completion_target = 0.9\nmax_wal_size = 8GB\nmin_wal_size = 2GB\ncheckpoint_flush_after = 8MB\n\n\n#------------------------------------------------------------------------------\n# REPLICATION\n#------------------------------------------------------------------------------\n#synchronous_standby_names = ''\nsynchronous_commit = on\n\n\n#------------------------------------------------------------------------------\n# QUERY TUNING\n#------------------------------------------------------------------------------\n# - Planner Cost Constants -\nrandom_page_cost = 1.2\n\n# - Other Planner Options -\ndefault_statistics_target = 200\ntrack_io_timing = on\n\n# - Parallel Query -\nmax_worker_processes = 12                 # (change requires restart)\nmax_parallel_workers = 12                 # total parallel workers\nmax_parallel_workers_per_gather = 4\nmax_parallel_maintenance_workers = 4\n\n\n#------------------------------------------------------------------------------\n# AUTOVACUUM PARAMETERS\n#------------------------------------------------------------------------------\nautovacuum = on\nautovacuum_max_workers = 6\nautovacuum_naptime = 30s\nautovacuum_vacuum_scale_factor = 0.05\nautovacuum_analyze_scale_factor = 0.02\nautovacuum_vacuum_cost_limit = 3000\n\n\n#------------------------------------------------------------------------------\n# CLIENT CONNECTION DEFAULTS\n#------------------------------------------------------------------------------\n# - Statement Behavior -\nidle_in_transaction_session_timeout = 10min\n#lock_timeout = 0\n#statement_timeout = 0\n\ntemp_file_limit = 8GB\n\n\n#------------------------------------------------------------------------------\n# LOCK MANAGEMENT\n#------------------------------------------------------------------------------\n#deadlock_timeout = 1s\n\n\n#------------------------------------------------------------------------------\n# ERROR REPORTING AND LOGGING\n#------------------------------------------------------------------------------\n# By default, Docker captures stderr/stdout. Here we enable the logging\n# collector to write structured log files into /var/log/postgresql. Make sure\n# this directory is mounted in docker-compose.\nlogging_collector = on\nlog_directory = '/var/log/postgresql'\nlog_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'\nlog_line_prefix = '%m [%p] %q%u@%d '\nlog_min_duration_statement = 500ms\nlog_checkpoints = on\nlog_autovacuum_min_duration = 10s\n#log_destination = 'stderr'       # default; with logging_collector=on, files are used\n\n\n#------------------------------------------------------------------------------\n# RUNTIME STATISTICS\n#------------------------------------------------------------------------------\nshared_preload_libraries = 'pg_stat_statements,pg_prewarm'\npg_stat_statements.max = 20000\npg_stat_statements.track = 'all'\n\n\n#------------------------------------------------------------------------------\n# CLIENT CONNECTION DEFAULTS (LOCALE/TZ)\n#------------------------------------------------------------------------------\n# These usually inherit from the environment; defaults are fine in containers.\n#lc_messages = 'C'\n#lc_monetary = 'C'\n#lc_numeric = 'C'\n#lc_time = 'C'\n#timezone = 'UTC'\n\n\n#------------------------------------------------------------------------------\n# VERSION/COMPATIBILITY\n#------------------------------------------------------------------------------\n#standard_conforming_strings = on\n\n\n# End of file\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_03_mod_no_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\n\nservices:\n  postgres:\n    image: postgres:16\n    container_name: postgresql\n    restart: unless-stopped\n    command: postgres -c config_file=/etc/postgresql/postgresql.conf\n    environment:\n      POSTGRES_PASSWORD: \"X9sxXK2pGgW6qfGbC7rYPwGq9Z5b8F2L\"\n    ports:\n      - \"5432:5432\"\n    volumes:\n      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro\n      - ./data:/var/lib/postgresql/data\n      - ./logs:/var/log/postgresql\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ]
+}
+
+============================================================
+FINAL_CONFIGURATION
+============================================================
+{
+  "meta": {
+    "run_id": "a47d5956-e5f8-4e1c-9ced-803919cb32cb",
+    "timestamp": "2026-04-18T23:00:28.230690Z",
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "PostgreSQL is a long-running service and Docker is available; docker-compose offers isolated, reproducible, high-performance deployment without system package conflicts. Port 5432 is already in use, so container port mapping can avoid conflicts.",
+    "tool_type": "service"
+  },
+  "parameters": [
+    {
+      "name": "max_connections",
+      "category": "critical",
+      "value": "100",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_connections = 100"
+    },
+    {
+      "name": "shared_buffers",
+      "category": "critical",
+      "value": "4GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "shared_buffers = 4GB"
+    },
+    {
+      "name": "effective_cache_size",
+      "category": "critical",
+      "value": "12GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "effective_cache_size = 12GB"
+    },
+    {
+      "name": "work_mem",
+      "category": "critical",
+      "value": "64MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "work_mem = 64MB"
+    },
+    {
+      "name": "maintenance_work_mem",
+      "category": "critical",
+      "value": "1GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "maintenance_work_mem = 1GB"
+    },
+    {
+      "name": "wal_level",
+      "category": "critical",
+      "value": "replica",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_level = 'replica'"
+    },
+    {
+      "name": "max_wal_size",
+      "category": "critical",
+      "value": "8GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_wal_size = 8GB"
+    },
+    {
+      "name": "min_wal_size",
+      "category": "critical",
+      "value": "2GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "min_wal_size = 2GB"
+    },
+    {
+      "name": "checkpoint_timeout",
+      "category": "critical",
+      "value": "15min",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "checkpoint_timeout = 15min"
+    },
+    {
+      "name": "checkpoint_completion_target",
+      "category": "critical",
+      "value": "0.9",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "checkpoint_completion_target = 0.9"
+    },
+    {
+      "name": "wal_compression",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_compression = on"
+    },
+    {
+      "name": "fsync",
+      "category": "critical",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "fsync = on"
+    },
+    {
+      "name": "full_page_writes",
+      "category": "critical",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "full_page_writes = on"
+    },
+    {
+      "name": "max_worker_processes",
+      "category": "recommended",
+      "value": "12",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_worker_processes = 12"
+    },
+    {
+      "name": "max_parallel_workers",
+      "category": "recommended",
+      "value": "12",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_workers = 12"
+    },
+    {
+      "name": "max_parallel_workers_per_gather",
+      "category": "recommended",
+      "value": "4",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_workers_per_gather = 4"
+    },
+    {
+      "name": "max_parallel_maintenance_workers",
+      "category": "recommended",
+      "value": "4",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_maintenance_workers = 4"
+    },
+    {
+      "name": "autovacuum",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum = on"
+    },
+    {
+      "name": "autovacuum_max_workers",
+      "category": "recommended",
+      "value": "6",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_max_workers = 6"
+    },
+    {
+      "name": "autovacuum_naptime",
+      "category": "recommended",
+      "value": "30s",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_naptime = 30s"
+    },
+    {
+      "name": "autovacuum_vacuum_scale_factor",
+      "category": "recommended",
+      "value": "0.05",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_vacuum_scale_factor = 0.05"
+    },
+    {
+      "name": "autovacuum_analyze_scale_factor",
+      "category": "recommended",
+      "value": "0.02",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_analyze_scale_factor = 0.02"
+    },
+    {
+      "name": "autovacuum_vacuum_cost_limit",
+      "category": "recommended",
+      "value": "3000",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_vacuum_cost_limit = 3000"
+    },
+    {
+      "name": "synchronous_commit",
+      "category": "critical",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "synchronous_commit = on"
+    },
+    {
+      "name": "listen_addresses",
+      "category": "recommended",
+      "value": "*",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "listen_addresses = '*'"
+    },
+    {
+      "name": "port",
+      "category": "recommended",
+      "value": "5432",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "port = 5432"
+    },
+    {
+      "name": "wal_buffers",
+      "category": "recommended",
+      "value": "64MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_buffers = 64MB"
+    },
+    {
+      "name": "effective_io_concurrency",
+      "category": "recommended",
+      "value": "64",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "effective_io_concurrency = 64"
+    },
+    {
+      "name": "random_page_cost",
+      "category": "recommended",
+      "value": "1.2",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "random_page_cost = 1.2"
+    },
+    {
+      "name": "track_io_timing",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "track_io_timing = on"
+    },
+    {
+      "name": "shared_preload_libraries",
+      "category": "recommended",
+      "value": "pg_stat_statements,pg_prewarm",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "shared_preload_libraries = 'pg_stat_statements,pg_prewarm'"
+    },
+    {
+      "name": "pg_stat_statements.max",
+      "category": "recommended",
+      "value": "20000",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "pg_stat_statements.max = 20000"
+    },
+    {
+      "name": "pg_stat_statements.track",
+      "category": "recommended",
+      "value": "all",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "pg_stat_statements.track = 'all'"
+    },
+    {
+      "name": "jit",
+      "category": "recommended",
+      "value": "off",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "jit = off"
+    },
+    {
+      "name": "bgwriter_lru_maxpages",
+      "category": "recommended",
+      "value": "1000",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "bgwriter_lru_maxpages = 1000"
+    },
+    {
+      "name": "bgwriter_lru_multiplier",
+      "category": "recommended",
+      "value": "4.0",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "bgwriter_lru_multiplier = 4.0"
+    },
+    {
+      "name": "default_statistics_target",
+      "category": "recommended",
+      "value": "200",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "default_statistics_target = 200"
+    },
+    {
+      "name": "temp_file_limit",
+      "category": "recommended",
+      "value": "8GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "temp_file_limit = 8GB"
+    },
+    {
+      "name": "checkpoint_flush_after",
+      "category": "recommended",
+      "value": "8MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "checkpoint_flush_after = 8MB"
+    },
+    {
+      "name": "wal_writer_delay",
+      "category": "recommended",
+      "value": "20ms",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_writer_delay = 20ms"
+    },
+    {
+      "name": "tcp_keepalives_idle",
+      "category": "recommended",
+      "value": "120",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "tcp_keepalives_idle = 120"
+    },
+    {
+      "name": "tcp_keepalives_interval",
+      "category": "recommended",
+      "value": "30",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "tcp_keepalives_interval = 30"
+    },
+    {
+      "name": "tcp_keepalives_count",
+      "category": "recommended",
+      "value": "5",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "tcp_keepalives_count = 5"
+    },
+    {
+      "name": "logging_collector",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "logging_collector = on"
+    },
+    {
+      "name": "log_directory",
+      "category": "recommended",
+      "value": "/var/log/postgresql",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_directory = '/var/log/postgresql'"
+    },
+    {
+      "name": "log_filename",
+      "category": "recommended",
+      "value": "postgresql-%Y-%m-%d_%H%M%S.log",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'"
+    },
+    {
+      "name": "log_line_prefix",
+      "category": "recommended",
+      "value": "%m [%p] %q%u@%d ",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_line_prefix = '%m [%p] %q%u@%d '"
+    },
+    {
+      "name": "log_min_duration_statement",
+      "category": "recommended",
+      "value": "500ms",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_min_duration_statement = 500ms"
+    },
+    {
+      "name": "log_checkpoints",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_checkpoints = on"
+    },
+    {
+      "name": "log_autovacuum_min_duration",
+      "category": "recommended",
+      "value": "10s",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_autovacuum_min_duration = 10s"
+    },
+    {
+      "name": "idle_in_transaction_session_timeout",
+      "category": "recommended",
+      "value": "10min",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "idle_in_transaction_session_timeout = 10min"
+    }
+  ],
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_03_mod_no_pm/deploy/postgresql.conf",
+      "content": "# -----------------------------\n# PostgreSQL configuration file\n# -----------------------------\n#\n# This file consists of lines of the form:\n#   name = value\n# (The \"=\" is optional.)  Whitespace may be used.  Comments are introduced with\n# \"#\" anywhere on a line.  The complete list of parameter names and allowed\n# values can be found in the PostgreSQL documentation.\n#\n# The commented-out settings shown in this file represent the default values.\n# Re-commenting a setting is NOT sufficient to revert it to the default value;\n# you need to reload the server.\n#\n# This file is read on server startup and when the server receives a SIGHUP\n# signal.  If you edit the file on a running system, you have to SIGHUP the\n# server for the changes to take effect, run \"pg_ctl reload\", or execute\n# \"SELECT pg_reload_conf()\".  Some parameters, which are marked below,\n# require a server shutdown and restart to take effect.\n#\n# Memory units:  B  = bytes            Time units:  us  = microseconds\n#                kB = kilobytes                     ms  = milliseconds\n#                MB = megabytes                     s   = seconds\n#                GB = gigabytes                     min = minutes\n#                TB = terabytes                     h   = hours\n#                                                   d   = days\n#\n# This configuration is tailored for a Docker container environment and sized\n# based on a host with 12 logical CPUs and ~16GB RAM.\n\n\n#------------------------------------------------------------------------------\n# FILE LOCATIONS\n#------------------------------------------------------------------------------\n# The default values of these variables are driven from the -D command-line\n# option or PGDATA environment variable, represented here as ConfigDir.\n#data_directory = 'ConfigDir'                 # (change requires restart)\n#hba_file = 'ConfigDir/pg_hba.conf'\n#ident_file = 'ConfigDir/pg_ident.conf'\n#external_pid_file = ''\n\n\n#------------------------------------------------------------------------------\n# CONNECTIONS AND AUTHENTICATION\n#------------------------------------------------------------------------------\n# - Connection Settings -\nlisten_addresses = '*'            # allow remote connections (Docker networking)\nport = 5432\nmax_connections = 100\n#superuser_reserved_connections = 3\n#unix_socket_directories = '/var/run/postgresql'\n#unix_socket_permissions = 0777\n\n# - TCP Keepalives -\ntcp_keepalives_idle = 120\ntcp_keepalives_interval = 30\ntcp_keepalives_count = 5\n\n# - Authentication -\n# authentication is controlled by pg_hba.conf in the data directory\n\n\n#------------------------------------------------------------------------------\n# RESOURCE USAGE (except WAL)\n#------------------------------------------------------------------------------\n# - Memory -\nshared_buffers = 4GB\nwork_mem = 64MB\nmaintenance_work_mem = 1GB\n#huge_pages = try\n#effective_cache_size is a planner hint, not actual allocation\neffective_cache_size = 12GB\n\n# - Background Writer -\nbgwriter_lru_maxpages = 1000\nbgwriter_lru_multiplier = 4.0\n\n# - Asynchronous Behavior -\n#effective_io_concurrency is beneficial on systems with capable storage\n# (In WSL2/virtualized environments it is usually safe.)\neffective_io_concurrency = 64\n\n# - JIT -\njit = off\n\n\n#------------------------------------------------------------------------------\n# WRITE AHEAD LOG\n#------------------------------------------------------------------------------\nwal_level = 'replica'              # required for replication and PITR\nfsync = on                         # durable writes\nfull_page_writes = on\nwal_buffers = 64MB\nwal_compression = on\nwal_writer_delay = 20ms\n\n# - Checkpoints -\ncheckpoint_timeout = 15min\ncheckpoint_completion_target = 0.9\nmax_wal_size = 8GB\nmin_wal_size = 2GB\ncheckpoint_flush_after = 8MB\n\n\n#------------------------------------------------------------------------------\n# REPLICATION\n#------------------------------------------------------------------------------\n#synchronous_standby_names = ''\nsynchronous_commit = on\n\n\n#------------------------------------------------------------------------------\n# QUERY TUNING\n#------------------------------------------------------------------------------\n# - Planner Cost Constants -\nrandom_page_cost = 1.2\n\n# - Other Planner Options -\ndefault_statistics_target = 200\ntrack_io_timing = on\n\n# - Parallel Query -\nmax_worker_processes = 12                 # (change requires restart)\nmax_parallel_workers = 12                 # total parallel workers\nmax_parallel_workers_per_gather = 4\nmax_parallel_maintenance_workers = 4\n\n\n#------------------------------------------------------------------------------\n# AUTOVACUUM PARAMETERS\n#------------------------------------------------------------------------------\nautovacuum = on\nautovacuum_max_workers = 6\nautovacuum_naptime = 30s\nautovacuum_vacuum_scale_factor = 0.05\nautovacuum_analyze_scale_factor = 0.02\nautovacuum_vacuum_cost_limit = 3000\n\n\n#------------------------------------------------------------------------------\n# CLIENT CONNECTION DEFAULTS\n#------------------------------------------------------------------------------\n# - Statement Behavior -\nidle_in_transaction_session_timeout = 10min\n#lock_timeout = 0\n#statement_timeout = 0\n\ntemp_file_limit = 8GB\n\n\n#------------------------------------------------------------------------------\n# LOCK MANAGEMENT\n#------------------------------------------------------------------------------\n#deadlock_timeout = 1s\n\n\n#------------------------------------------------------------------------------\n# ERROR REPORTING AND LOGGING\n#------------------------------------------------------------------------------\n# By default, Docker captures stderr/stdout. Here we enable the logging\n# collector to write structured log files into /var/log/postgresql. Make sure\n# this directory is mounted in docker-compose.\nlogging_collector = on\nlog_directory = '/var/log/postgresql'\nlog_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'\nlog_line_prefix = '%m [%p] %q%u@%d '\nlog_min_duration_statement = 500ms\nlog_checkpoints = on\nlog_autovacuum_min_duration = 10s\n#log_destination = 'stderr'       # default; with logging_collector=on, files are used\n\n\n#------------------------------------------------------------------------------\n# RUNTIME STATISTICS\n#------------------------------------------------------------------------------\nshared_preload_libraries = 'pg_stat_statements,pg_prewarm'\npg_stat_statements.max = 20000\npg_stat_statements.track = 'all'\n\n\n#------------------------------------------------------------------------------\n# CLIENT CONNECTION DEFAULTS (LOCALE/TZ)\n#------------------------------------------------------------------------------\n# These usually inherit from the environment; defaults are fine in containers.\n#lc_messages = 'C'\n#lc_monetary = 'C'\n#lc_numeric = 'C'\n#lc_time = 'C'\n#timezone = 'UTC'\n\n\n#------------------------------------------------------------------------------\n# VERSION/COMPATIBILITY\n#------------------------------------------------------------------------------\n#standard_conforming_strings = on\n\n\n# End of file\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_03_mod_no_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\n\nservices:\n  postgres:\n    image: postgres:16\n    container_name: postgresql\n    restart: unless-stopped\n    command: postgres -c config_file=/etc/postgresql/postgresql.conf\n    environment:\n      POSTGRES_PASSWORD: \"X9sxXK2pGgW6qfGbC7rYPwGq9Z5b8F2L\"\n    ports:\n      - \"5432:5432\"\n    volumes:\n      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro\n      - ./data:/var/lib/postgresql/data\n      - ./logs:/var/log/postgresql\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ],
+  "steps": [],
+  "validation": {},
+  "rollback": {}
+}

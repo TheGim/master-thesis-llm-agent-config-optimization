@@ -1,0 +1,451 @@
+{
+  "meta": {
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "os": "ubuntu",
+    "version_hint": "22.04",
+    "timestamp": "2026-04-24T03:19:08.763767Z",
+    "source_run_id": "c71ae2c8-5e5c-43cb-a6d8-b55938097a73"
+  },
+  "queries": [
+    {
+      "q": "site:nginx.org worker_processes documentation worker_cpu_affinity",
+      "tags": [
+        "nginx",
+        "tuning",
+        "cpu",
+        "performance"
+      ],
+      "must_have": [
+        "worker_processes",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "worker_cpu_affinity",
+        "auto",
+        "SMP"
+      ]
+    },
+    {
+      "q": "site:nginx.org worker_connections documentation worker_rlimit_nofile",
+      "tags": [
+        "nginx",
+        "limits",
+        "performance"
+      ],
+      "must_have": [
+        "worker_connections",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "worker_rlimit_nofile",
+        "ulimit",
+        "nofile"
+      ]
+    },
+    {
+      "q": "site:nginx.org events module multi_accept accept_mutex epoll",
+      "tags": [
+        "nginx",
+        "events",
+        "tuning"
+      ],
+      "must_have": [
+        "multi_accept",
+        "accept_mutex",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "epoll",
+        "events"
+      ]
+    },
+    {
+      "q": "site:nginx.org listen reuseport directive",
+      "tags": [
+        "nginx",
+        "network",
+        "events",
+        "performance"
+      ],
+      "must_have": [
+        "reuseport",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "listen",
+        "Linux"
+      ]
+    },
+    {
+      "q": "site:nginx.org keepalive_timeout keepalive_requests nginx documentation",
+      "tags": [
+        "nginx",
+        "keepalive",
+        "http",
+        "performance"
+      ],
+      "must_have": [
+        "keepalive_timeout",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "keepalive_requests",
+        "http"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_upstream_module keepalive connections",
+      "tags": [
+        "nginx",
+        "upstream",
+        "keepalive",
+        "proxy"
+      ],
+      "must_have": [
+        "ngx_http_upstream_module",
+        "keepalive"
+      ],
+      "nice_to_have": [
+        "upstream",
+        "connections",
+        "proxy_http_version 1.1"
+      ]
+    },
+    {
+      "q": "site:nginx.org sendfile tcp_nopush tcp_nodelay",
+      "tags": [
+        "nginx",
+        "tcp",
+        "tuning",
+        "performance"
+      ],
+      "must_have": [
+        "sendfile",
+        "tcp_nopush",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "tcp_nodelay",
+        "latency",
+        "throughput"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_gzip_module gzip gzip_comp_level gzip_types",
+      "tags": [
+        "nginx",
+        "compression",
+        "performance"
+      ],
+      "must_have": [
+        "ngx_http_gzip_module",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "gzip_comp_level",
+        "gzip_types",
+        "Ubuntu 22.04"
+      ]
+    },
+    {
+      "q": "site:nginx.org proxy_cache_path keys_zone microcaching",
+      "tags": [
+        "nginx",
+        "cache",
+        "performance"
+      ],
+      "must_have": [
+        "proxy_cache_path",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "keys_zone",
+        "microcache",
+        "proxy_cache_lock",
+        "proxy_cache_valid",
+        "proxy_no_cache",
+        "tmpfs"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_stub_status_module stub_status",
+      "tags": [
+        "nginx",
+        "observability",
+        "metrics"
+      ],
+      "must_have": [
+        "ngx_http_stub_status_module"
+      ],
+      "nice_to_have": [
+        "stub_status",
+        "/nginx_status"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_v2_module http2 configuration tuning",
+      "tags": [
+        "nginx",
+        "http2",
+        "performance"
+      ],
+      "must_have": [
+        "ngx_http_v2_module"
+      ],
+      "nice_to_have": [
+        "http2_max_concurrent_streams",
+        "http2_idle_timeout",
+        "http2_recv_buffer_size"
+      ]
+    },
+    {
+      "q": "site:nginx.org ssl_protocols TLSv1.3 http2 configuration",
+      "tags": [
+        "nginx",
+        "tls",
+        "security",
+        "performance"
+      ],
+      "must_have": [
+        "ssl_protocols",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "TLSv1.3",
+        "http2",
+        "ssl_prefer_server_ciphers",
+        "OpenSSL 3"
+      ]
+    },
+    {
+      "q": "site:nginx.org ssl_certificate ECDSA RSA dual certificate",
+      "tags": [
+        "nginx",
+        "tls",
+        "certificates"
+      ],
+      "must_have": [
+        "ssl_certificate",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "ECDSA",
+        "RSA",
+        "ssl_certificate_key"
+      ]
+    },
+    {
+      "q": "site:nginx.org ssl_ciphers AES-GCM CHACHA20-POLY1305 recommendations",
+      "tags": [
+        "nginx",
+        "tls",
+        "performance"
+      ],
+      "must_have": [
+        "ssl_ciphers",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "AES-GCM",
+        "CHACHA20-POLY1305",
+        "OpenSSL 3",
+        "TLSv1.3"
+      ]
+    },
+    {
+      "q": "site:nginx.org ssl_stapling resolver configuration",
+      "tags": [
+        "nginx",
+        "tls",
+        "security",
+        "performance"
+      ],
+      "must_have": [
+        "ssl_stapling",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "resolver",
+        "ssl_stapling_verify",
+        "OCSP"
+      ]
+    },
+    {
+      "q": "site:nginx.org ssl_session_tickets ssl_session_cache rotation",
+      "tags": [
+        "nginx",
+        "tls",
+        "security",
+        "performance"
+      ],
+      "must_have": [
+        "ssl_session_tickets",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "ssl_session_ticket_key",
+        "ssl_session_cache",
+        "ssl_session_timeout"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose file reference ulimits nofile",
+      "tags": [
+        "docker",
+        "compose",
+        "limits",
+        "performance"
+      ],
+      "must_have": [
+        "ulimits",
+        "docker compose"
+      ],
+      "nice_to_have": [
+        "nofile",
+        "compose specification"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose sysctls net.core.somaxconn",
+      "tags": [
+        "docker",
+        "compose",
+        "sysctl",
+        "network"
+      ],
+      "must_have": [
+        "sysctls",
+        "docker compose"
+      ],
+      "nice_to_have": [
+        "net.core.somaxconn",
+        "tcp_max_syn_backlog",
+        "net.core.netdev_max_backlog"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose resources cpuset-cpus mem_limit",
+      "tags": [
+        "docker",
+        "compose",
+        "resources",
+        "performance"
+      ],
+      "must_have": [
+        "docker compose",
+        "cpuset-cpus"
+      ],
+      "nice_to_have": [
+        "mem_limit",
+        "resources",
+        "cpus"
+      ]
+    },
+    {
+      "q": "site:hub.docker.com/_/nginx official image documentation volumes logs",
+      "tags": [
+        "docker",
+        "nginx",
+        "image"
+      ],
+      "must_have": [
+        "Docker",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "volumes",
+        "conf.d",
+        "logs",
+        "environment"
+      ]
+    },
+    {
+      "q": "site:nginx.org Optimizing NGINX for performance tuning guide somaxconn",
+      "tags": [
+        "nginx",
+        "tuning",
+        "sysctl",
+        "performance"
+      ],
+      "must_have": [
+        "NGINX",
+        "performance"
+      ],
+      "nice_to_have": [
+        "somaxconn",
+        "tcp_max_syn_backlog",
+        "worker_connections",
+        "latency"
+      ]
+    },
+    {
+      "q": "site:nginx.org listen backlog parameter documentation",
+      "tags": [
+        "nginx",
+        "network",
+        "events"
+      ],
+      "must_have": [
+        "backlog",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "listen",
+        "accept queue",
+        "somaxconn"
+      ]
+    },
+    {
+      "q": "site:nginx.org access_log error_log syntax stdout stderr",
+      "tags": [
+        "nginx",
+        "logging",
+        "docker"
+      ],
+      "must_have": [
+        "access_log",
+        "error_log",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "syslog",
+        "/dev/stdout",
+        "/dev/stderr"
+      ]
+    },
+    {
+      "q": "site:nginx.org map directive proxy_cache_bypass proxy_no_cache",
+      "tags": [
+        "nginx",
+        "cache",
+        "tuning"
+      ],
+      "must_have": [
+        "proxy_cache_bypass",
+        "proxy_no_cache",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "map",
+        "Set-Cookie"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose cap_add NET_BIND_SERVICE",
+      "tags": [
+        "docker",
+        "compose",
+        "security"
+      ],
+      "must_have": [
+        "cap_add",
+        "docker compose"
+      ],
+      "nice_to_have": [
+        "NET_BIND_SERVICE",
+        "capabilities"
+      ]
+    }
+  ]
+}

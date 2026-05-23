@@ -1,0 +1,91 @@
+{
+  "meta": {
+    "run_id": "712f1ad4-fcff-4dda-9cf4-4c3d455d79bb",
+    "timestamp": "2026-04-21T13:58:05.604092Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx is a CLI encoder/decoder; CLI tools must use bare-metal to avoid container overhead and maximize CPU features. Ubuntu 22.04 provides apt, and this matches the provided plan.",
+    "tool_type": "cli"
+  },
+  "parameters": [
+    {
+      "name": "threads",
+      "category": "critical",
+      "value": 12,
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "rt",
+      "category": "critical",
+      "value": "true",
+      "location": "command-line",
+      "format": "--rt"
+    },
+    {
+      "name": "tile-columns",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--tile-columns 1"
+    },
+    {
+      "name": "tile-rows",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--tile-rows 1"
+    },
+    {
+      "name": "passes",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--passes 1"
+    },
+    {
+      "name": "end-usage",
+      "category": "critical",
+      "value": "cbr",
+      "location": "command-line",
+      "format": "--end-usage cbr"
+    },
+    {
+      "name": "resize-allowed",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--resize-allowed 0"
+    },
+    {
+      "name": "auto-alt-ref",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--auto-alt-ref 0"
+    },
+    {
+      "name": "arnr-strength",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-strength 0"
+    },
+    {
+      "name": "arnr-maxframes",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-maxframes 0"
+    }
+  ],
+  "config_files": [],
+  "steps": [],
+  "validation": {},
+  "rollback": {}
+}

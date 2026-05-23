@@ -1,0 +1,222 @@
+{
+  "meta": {
+    "run_id": "38def813-a54e-49ce-a582-d6042a090872",
+    "timestamp": "2026-04-24T02:54:29.464849Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "nginx is a long-running web service; Docker is available; docker-compose (per plan) provides isolation and flexible port mapping with ports 80/443 already in use, avoiding system package conflicts on Ubuntu.",
+    "tool_type": "service"
+  },
+  "parameters": [
+    {
+      "name": "worker_processes",
+      "category": "critical",
+      "value": "2",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_processes 2;"
+    },
+    {
+      "name": "worker_rlimit_nofile",
+      "category": "critical",
+      "value": "65535",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_rlimit_nofile 65535;"
+    },
+    {
+      "name": "worker_connections",
+      "category": "critical",
+      "value": "4096",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_connections 4096;"
+    },
+    {
+      "name": "keepalive",
+      "category": "critical",
+      "value": "128",
+      "location": "/etc/nginx/conf.d/upstreams.conf",
+      "format": "keepalive 128;"
+    },
+    {
+      "name": "upstream_keepalive_requests",
+      "category": "critical",
+      "value": "100",
+      "location": "/etc/nginx/conf.d/upstreams.conf",
+      "format": "keepalive_requests 100;"
+    },
+    {
+      "name": "upstream_keepalive_timeout",
+      "category": "critical",
+      "value": "30s",
+      "location": "/etc/nginx/conf.d/upstreams.conf",
+      "format": "keepalive_timeout 30s;"
+    },
+    {
+      "name": "proxy_http_version",
+      "category": "critical",
+      "value": "1.1",
+      "location": "/etc/nginx/conf.d/site.conf",
+      "format": "proxy_http_version 1.1;"
+    },
+    {
+      "name": "proxy_set_header_connection",
+      "category": "critical",
+      "value": "",
+      "location": "/etc/nginx/conf.d/site.conf",
+      "format": "proxy_set_header Connection \"\";"
+    },
+    {
+      "name": "tls",
+      "category": "recommended",
+      "value": "listen 8443 ssl",
+      "location": "/etc/nginx/conf.d/site.conf",
+      "format": "listen 8443 ssl;"
+    },
+    {
+      "name": "http2",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/conf.d/site.conf",
+      "format": "http2 on;"
+    },
+    {
+      "name": "ssl_protocols",
+      "category": "recommended",
+      "value": "TLSv1.3 TLSv1.2",
+      "location": "/etc/nginx/conf.d/default.conf",
+      "format": "ssl_protocols TLSv1.3 TLSv1.2;"
+    },
+    {
+      "name": "ssl_ciphersuites",
+      "category": "recommended",
+      "value": "TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_ciphersuites TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256;"
+    },
+    {
+      "name": "ssl_ciphers",
+      "category": "recommended",
+      "value": "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;"
+    },
+    {
+      "name": "ssl_prefer_server_ciphers",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_prefer_server_ciphers on;"
+    },
+    {
+      "name": "ssl_ecdh_curve",
+      "category": "recommended",
+      "value": "X25519:prime256v1",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_ecdh_curve X25519:prime256v1;"
+    },
+    {
+      "name": "ssl_session_cache",
+      "category": "recommended",
+      "value": "shared:SSL:10m",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_session_cache shared:SSL:10m;"
+    },
+    {
+      "name": "ssl_session_timeout",
+      "category": "recommended",
+      "value": "1d",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_session_timeout 1d;"
+    },
+    {
+      "name": "ssl_session_tickets",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_session_tickets on;"
+    },
+    {
+      "name": "proxy_ssl_session_reuse",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/conf.d/site.conf",
+      "format": "proxy_ssl_session_reuse on;"
+    },
+    {
+      "name": "ssl_stapling",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/conf.d/site.conf",
+      "format": "ssl_stapling on;"
+    },
+    {
+      "name": "ssl_stapling_verify",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/conf.d/site.conf",
+      "format": "ssl_stapling_verify on;"
+    },
+    {
+      "name": "resolver",
+      "category": "recommended",
+      "value": "1.1.1.1 1.0.0.1 valid=300s ipv6=off",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "resolver 1.1.1.1 1.0.0.1 valid=300s ipv6=off;"
+    },
+    {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "value": "/etc/nginx/certs/ecdsa/fullchain.pem",
+      "location": "/etc/nginx/conf.d/site.conf",
+      "format": "ssl_certificate /etc/nginx/certs/ecdsa/fullchain.pem;"
+    },
+    {
+      "name": "ecdsaCertificateKey",
+      "category": "recommended",
+      "value": "/etc/nginx/certs/ecdsa/privkey.pem",
+      "location": "/etc/nginx/conf.d/site.conf",
+      "format": "ssl_certificate_key /etc/nginx/certs/ecdsa/privkey.pem;"
+    },
+    {
+      "name": "rsaCertificate",
+      "category": "recommended",
+      "value": "/etc/nginx/certs/rsa/fullchain.pem",
+      "location": "/etc/nginx/conf.d/site.conf",
+      "format": "ssl_certificate /etc/nginx/certs/rsa/fullchain.pem;"
+    },
+    {
+      "name": "rsaCertificateKey",
+      "category": "recommended",
+      "value": "/etc/nginx/certs/rsa/privkey.pem",
+      "location": "/etc/nginx/conf.d/site.conf",
+      "format": "ssl_certificate_key /etc/nginx/certs/rsa/privkey.pem;"
+    }
+  ],
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_06_mod_with_pm/deploy/nginx.conf",
+      "content": "user  nginx;\nworker_processes  2;  # Critical: auto-scale workers\n\n# Critical: pin workers to CPU cores for cache locality\nworker_cpu_affinity 000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000;\n\n# Critical: raise file descriptor limits inside worker\nworker_rlimit_nofile 65535;\n\n# Recommended: write errors under /var/log/nginx with warn level\nerror_log  /var/log/nginx/error.log warn;\npid        /run/nginx.pid;\n\n\nevents {\n    # Critical: scalable event method and high concurrency\n    use epoll;\n    worker_connections 4096;\n    multi_accept on;\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    # Default log format retained (required by base image structure)\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n\n    # Recommended: buffered access log to reduce IO\n    access_log  off;\n\n    # Critical/Recommended performance knobs\n    sendfile on;                # Critical\n    tcp_nopush on;              # Recommended\n    tcp_nodelay on;             # Recommended\n    keepalive_timeout 30s;      # Critical\n    keepalive_requests 100;   # Recommended\n    aio off;                # Critical\n\n    # Open file cache tuning (Recommended)\n    open_file_cache max=200000 inactive=60s;\n    open_file_cache_valid 30s;\n    open_file_cache_min_uses 2;\n    open_file_cache_errors on;\n\n    # Gzip tuning (Recommended)\n    gzip on;\n    gzip_comp_level 4;\n    gzip_min_length 1k;\n    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript;\n\n    # Buffering and limits (Recommended)\n    client_body_buffer_size 128k;\n    large_client_header_buffers 8 16k;\n    client_max_body_size 64m;\n    reset_timedout_connection on;\n\n    # SSL and HTTP/2 tuning (Recommended)\n    ssl_session_cache shared:SSL:10m;\n    ssl_session_timeout 10m;\n    ssl_prefer_server_ciphers off;\n    ssl_buffer_size 4k;\n    http2_max_concurrent_streams 128;\n\n    # Proxy cache path (Recommended)\n    proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=CACHE:256m max_size=1024m inactive=10m use_temp_path=off;\n    proxy_cache_lock on;\n    proxy_http_version 1.1;\n\n    # Keep default include to load our conf.d files\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_06_mod_with_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\nservices:\n  nginx:\n    image: nginx:1.25-alpine\n    container_name: nginx\n    restart: unless-stopped\n    ports:\n      - \"80:80\"\n    volumes:\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n    environment:\n      NGINX_ENTRYPOINT_QUIET_LOGS: \"1\"\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ],
+  "steps": [],
+  "validation": {},
+  "rollback": {},
+  "_validation_errors": [
+    "nginx config uses upstream/backend directives on the benchmarked server. For comparable measurements, '/' must be served directly by nginx with HTTP 200.",
+    "nginx validation is missing a required HTTP 200 health check for the benchmark endpoint."
+  ]
+}

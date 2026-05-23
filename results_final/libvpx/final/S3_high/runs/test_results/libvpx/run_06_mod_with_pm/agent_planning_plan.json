@@ -1,0 +1,147 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T12:50:54.337377Z",
+    "source_run_id": "833b6bc1-b690-4ecf-bd26-b12065cf30c7"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx/vpxenc is an on-demand CLI encoder, not a daemon; bare-metal avoids container overhead for performance.",
+    "prerequisites": [
+      "libvpx7",
+      "vpx-tools (or libvpx-tools, provides vpxenc)",
+      "libvpx-dev (optional, for pkg-config and development)"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable the slow 'best' mode; prefer faster presets for high-performance."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "threads",
+        "proposed": 12,
+        "reason": "Match available logical CPUs (12) to maximize parallel encoding throughput."
+      },
+      {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable tile columns to unlock multi-threaded frame processing."
+      },
+      {
+        "name": "rowTiling",
+        "proposed": 0,
+        "reason": "Keep row tiling off; column tiling provides sufficient parallelism with lower overhead."
+      },
+      {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Disable ARNR filtering to reduce CPU cost and increase speed."
+      },
+      {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Eliminate ARNR frames for faster single-pass encoding."
+      },
+      {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Avoid dynamic resizing to prevent extra processing and preserve input resolution."
+      },
+      {
+        "name": "constantBitrate",
+        "proposed": 1,
+        "reason": "Use CBR to pair with real-time, single-pass rate control for speed."
+      },
+      {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "One-pass encoding is faster than two-pass, suitable for high-performance."
+      },
+      {
+        "name": "autoAltRef",
+        "proposed": 0,
+        "reason": "Disable alt-ref frame generation and filtering to reduce computation."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "libvpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/vpxenc-access.jsonl",
+      "error_log": "/var/log/libvpx/vpxenc-error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv (WSL2)",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Exact libvpx/vpxenc version and compile-time features (row-mt, high bit-depth)",
+    "Target codec (VP8 vs VP9), profile/bit depth, and colorspace requirements",
+    "Content specs: resolution(s), frame rate(s), target bitrate(s), and latency constraints",
+    "Workload type: real-time (low-latency) vs VOD; acceptable speed/quality trade-offs",
+    "Whether one-pass CBR is mandatory and acceptable tolerance for bitrate overshoot/undershoot",
+    "Whether disabling alt-ref and ARNR meets quality expectations",
+    "Expected GOP/keyframe interval and scene-change behavior",
+    "Planned storage paths for input/output (WSL ext4 VHD vs /mnt/<drive>)",
+    "Need for libvpx-dev/pkg-config for build or integration",
+    "Willingness/ability to move from WSL2 to true bare-metal for peak performance"
+  ],
+  "risks": [
+    "Running under WSL2 (hyperv) contradicts bare-metal goal; adds I/O and scheduler overhead and can affect timer precision/pacing",
+    "High current CPU load (stress-ng, Node) will contend with encoder, reducing and destabilizing throughput",
+    "tile-columns=1 with row tiling off may underutilize 12 threads; suboptimal parallelism",
+    "Disabling alt-ref and ARNR can significantly reduce quality at low bitrates and increase flicker",
+    "CBR one-pass without tuned VBV (buffer/undershoot/overshoot) may cause bitrate/quality instability",
+    "pkg-config detection failed; missing libvpx-dev/pkg-config may break builds and integration",
+    "Ubuntu libvpx7 may lack latest optimizations vs a custom, -O3, -march=native build",
+    "Open ports 80/443/8080 by unknown processes present potential security/resource risks",
+    "Using /mnt/<drive> (Windows filesystem) can bottleneck I/O; WSL path translation is slow",
+    "Sustained 12-thread encodes may trigger thermal throttling, causing variable performance",
+    "Parameter name mismatch risk (e.g., rowTiling/columnTiling vs --tile-rows/--tile-columns/--row-mt) leading to misconfiguration"
+  ],
+  "next_steps": [
+    "Verify versions/features: vpxenc --version; vpxenc --help | grep -E 'row-mt|tile|alt-ref'",
+    "Enable development detection: sudo apt-get update && sudo apt-get install -y pkg-config libvpx-dev",
+    "Tune parallelism for VP9: start with --threads=12 --row-mt=1 --tile-columns=2 --tile-rows=0 and benchmark; adjust tile-columns to improve scaling",
+    "If real-time is required: use --deadline=rt --cpu-used=7-9 --end-usage=cbr --target-bitrate=<kbps> --lag-in-frames=0 and tune --buf-sz/--buf-initial-sz/--buf-optimal-sz plus --undershoot-pct/--overshoot-pct",
+    "If VOD/tolerable latency: consider --deadline=good, enable --auto-alt-ref=1 and modest ARNR (e.g., --arnr-strength=2 --arnr-maxframes=7), or two-pass if quality matters",
+    "Reduce contention: stop stress-ng and nonessential workloads; pin encoder with taskset (e.g., taskset -c 0-11 vpxenc ...) and raise priority (nice -n -5)",
+    "Use fast storage: read/write within WSL ext4 filesystem (e.g., ~) instead of /mnt/c; validate with fio",
+    "Identify and address listeners: sudo ss -ltnp | egrep ':80|:443|:8080' and disable unused services",
+    "Monitor thermals/frequency: install turbostat/lm-sensors; watch for throttling and cap threads if needed",
+    "Benchmark and record: run a short test matrix across resolutions/bitrates; capture fps, CPU%, PSNR/SSIM, and subjective quality to finalize parameters",
+    "Consider source build for max performance: build libvpx with -O3 -march=native (ensure nasm installed) and verify row-mt/high-bitdepth enabled",
+    "Reassess deployment: if peak performance is critical, migrate from WSL2 to native Linux or a tuned KVM VM; at minimum, avoid /mnt paths and background Windows interference"
+  ]
+}

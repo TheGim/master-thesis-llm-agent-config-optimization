@@ -1,0 +1,281 @@
+
+============================================================
+LOADED_CONFIGURATION
+============================================================
+{
+  "meta": {
+    "run_id": "741e6ec0-9e11-46a6-91a7-5c3385f95c32",
+    "timestamp": "2026-04-21T10:46:35.947987Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx is a CLI encoder/decoder; per rules and plan, use bare-metal for highest performance. Ubuntu 22.04 uses apt.",
+    "tool_type": "cli"
+  },
+  "parameters": [
+    {
+      "name": "--codec",
+      "category": "critical",
+      "value": "vp9",
+      "location": "command-line",
+      "format": "--codec vp9"
+    },
+    {
+      "name": "--threads",
+      "category": "critical",
+      "value": 12,
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "--row-mt",
+      "category": "critical",
+      "value": 1,
+      "location": "command-line",
+      "format": "--row-mt 1"
+    },
+    {
+      "name": "--tile-columns",
+      "category": "critical",
+      "value": 3,
+      "location": "command-line",
+      "format": "--tile-columns 3"
+    },
+    {
+      "name": "--tile-rows",
+      "category": "critical",
+      "value": 1,
+      "location": "command-line",
+      "format": "--tile-rows 1"
+    },
+    {
+      "name": "--cpu-used",
+      "category": "critical",
+      "value": 8,
+      "location": "command-line",
+      "format": "--cpu-used 8"
+    },
+    {
+      "name": "--deadline",
+      "category": "critical",
+      "value": "good",
+      "location": "command-line",
+      "format": "--deadline good"
+    },
+    {
+      "name": "--passes",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--passes 1"
+    },
+    {
+      "name": "--lag-in-frames",
+      "category": "recommended",
+      "value": 0,
+      "location": "command-line",
+      "format": "--lag-in-frames 0"
+    },
+    {
+      "name": "--auto-alt-ref",
+      "category": "recommended",
+      "value": 0,
+      "location": "command-line",
+      "format": "--auto-alt-ref 0"
+    },
+    {
+      "name": "--aq-mode",
+      "category": "recommended",
+      "value": 0,
+      "location": "command-line",
+      "format": "--aq-mode 0"
+    },
+    {
+      "name": "--sb-size",
+      "category": "recommended",
+      "value": "64",
+      "location": "command-line",
+      "format": "--sb-size 64"
+    }
+  ],
+  "config_files": [],
+  "steps": [],
+  "validation": {
+    "checks": [
+      {
+        "command": "command -v vpxenc"
+      },
+      {
+        "command": "command -v vpxdec"
+      },
+      {
+        "command": "vpxenc --version"
+      },
+      {
+        "command": "vpxdec --version"
+      },
+      {
+        "command": "td=$(mktemp -d) && cd \"$td\" && printf 'YUV4MPEG2 W16 H16 F30:1 Ip A0:0 C420jpeg\\nFRAME\\n' > in.y4m && dd if=/dev/zero bs=1 count=384 >> in.y4m 2>/dev/null && vpxenc --codec=vp8 --ivf -o out.ivf in.y4m >/dev/null 2>&1 && [ -s out.ivf ]"
+      },
+      {
+        "command": "td=$(mktemp -d) && cd \"$td\" && printf 'YUV4MPEG2 W16 H16 F30:1 Ip A0:0 C420jpeg\\nFRAME\\n' > in.y4m && dd if=/dev/zero bs=1 count=384 >> in.y4m 2>/dev/null && vpxenc --codec=vp8 --ivf -o out.ivf in.y4m >/dev/null 2>&1 && vpxdec --y4m -o out.y4m out.ivf >/dev/null 2>&1 && grep -q \"^YUV4MPEG2\" out.y4m"
+      }
+    ]
+  },
+  "rollback": {
+    "steps": []
+  }
+}
+
+============================================================
+FINAL_REPORT
+============================================================
+{
+  "meta": {
+    "run_id": "b11070b5-160c-49be-a1e5-548e096f128c",
+    "start_time": "2026-04-21T10:49:17.340871Z",
+    "end_time": "2026-04-21T10:49:17.340919Z",
+    "config_version": 1,
+    "recovery_attempts": 0
+  },
+  "summary": {
+    "total_steps": 0,
+    "completed": 0,
+    "failed": 0,
+    "skipped": 0,
+    "success": true
+  },
+  "steps": [],
+  "config_snapshot": {
+    "meta": {
+      "run_id": "741e6ec0-9e11-46a6-91a7-5c3385f95c32",
+      "timestamp": "2026-04-21T10:46:35.947987Z",
+      "target": "libvpx",
+      "goal_profile": "high-performance",
+      "mode": "initial"
+    },
+    "deployment": {
+      "mode": "bare-metal",
+      "package_manager": "apt",
+      "rationale": "libvpx is a CLI encoder/decoder; per rules and plan, use bare-metal for highest performance. Ubuntu 22.04 uses apt.",
+      "tool_type": "cli"
+    },
+    "parameters": [
+      {
+        "name": "--codec",
+        "category": "critical",
+        "value": "vp9",
+        "location": "command-line",
+        "format": "--codec vp9"
+      },
+      {
+        "name": "--threads",
+        "category": "critical",
+        "value": 12,
+        "location": "command-line",
+        "format": "--threads 12"
+      },
+      {
+        "name": "--row-mt",
+        "category": "critical",
+        "value": 1,
+        "location": "command-line",
+        "format": "--row-mt 1"
+      },
+      {
+        "name": "--tile-columns",
+        "category": "critical",
+        "value": 3,
+        "location": "command-line",
+        "format": "--tile-columns 3"
+      },
+      {
+        "name": "--tile-rows",
+        "category": "critical",
+        "value": 1,
+        "location": "command-line",
+        "format": "--tile-rows 1"
+      },
+      {
+        "name": "--cpu-used",
+        "category": "critical",
+        "value": 8,
+        "location": "command-line",
+        "format": "--cpu-used 8"
+      },
+      {
+        "name": "--deadline",
+        "category": "critical",
+        "value": "good",
+        "location": "command-line",
+        "format": "--deadline good"
+      },
+      {
+        "name": "--passes",
+        "category": "recommended",
+        "value": 1,
+        "location": "command-line",
+        "format": "--passes 1"
+      },
+      {
+        "name": "--lag-in-frames",
+        "category": "recommended",
+        "value": 0,
+        "location": "command-line",
+        "format": "--lag-in-frames 0"
+      },
+      {
+        "name": "--auto-alt-ref",
+        "category": "recommended",
+        "value": 0,
+        "location": "command-line",
+        "format": "--auto-alt-ref 0"
+      },
+      {
+        "name": "--aq-mode",
+        "category": "recommended",
+        "value": 0,
+        "location": "command-line",
+        "format": "--aq-mode 0"
+      },
+      {
+        "name": "--sb-size",
+        "category": "recommended",
+        "value": "64",
+        "location": "command-line",
+        "format": "--sb-size 64"
+      }
+    ],
+    "config_files": [],
+    "steps": [],
+    "validation": {
+      "checks": [
+        {
+          "command": "command -v vpxenc"
+        },
+        {
+          "command": "command -v vpxdec"
+        },
+        {
+          "command": "vpxenc --version"
+        },
+        {
+          "command": "vpxdec --version"
+        },
+        {
+          "command": "td=$(mktemp -d) && cd \"$td\" && printf 'YUV4MPEG2 W16 H16 F30:1 Ip A0:0 C420jpeg\\nFRAME\\n' > in.y4m && dd if=/dev/zero bs=1 count=384 >> in.y4m 2>/dev/null && vpxenc --codec=vp8 --ivf -o out.ivf in.y4m >/dev/null 2>&1 && [ -s out.ivf ]"
+        },
+        {
+          "command": "td=$(mktemp -d) && cd \"$td\" && printf 'YUV4MPEG2 W16 H16 F30:1 Ip A0:0 C420jpeg\\nFRAME\\n' > in.y4m && dd if=/dev/zero bs=1 count=384 >> in.y4m 2>/dev/null && vpxenc --codec=vp8 --ivf -o out.ivf in.y4m >/dev/null 2>&1 && vpxdec --y4m -o out.y4m out.ivf >/dev/null 2>&1 && grep -q \"^YUV4MPEG2\" out.y4m"
+        }
+      ]
+    },
+    "rollback": {
+      "steps": []
+    }
+  }
+}

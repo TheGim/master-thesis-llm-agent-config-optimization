@@ -1,0 +1,666 @@
+{
+  "meta": {
+    "run_id": "9d9489e4-702f-44d9-971e-b9cb457eb3b4",
+    "timestamp": "2026-04-19T15:54:24.982422Z",
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "mode": "recovery",
+    "recovered_from_step": "validate-key-settings",
+    "preserved_steps": [
+      "install-pull-postgres-image"
+    ]
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "PostgreSQL is a long-running service and Docker is available; docker-compose matches the plan and isolates config from system packages. (Port 5432 is already in use; map to an alternate host port if needed.)",
+    "tool_type": "service"
+  },
+  "parameters": [
+    {
+      "name": "shared_buffers",
+      "category": "critical",
+      "value": "4096MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "shared_buffers = 4096MB"
+    },
+    {
+      "name": "effective_cache_size",
+      "category": "critical",
+      "value": "12288MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "effective_cache_size = 12288MB"
+    },
+    {
+      "name": "work_mem",
+      "category": "critical",
+      "value": "32MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "work_mem = 32MB"
+    },
+    {
+      "name": "maintenance_work_mem",
+      "category": "critical",
+      "value": "1024MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "maintenance_work_mem = 1024MB"
+    },
+    {
+      "name": "max_connections",
+      "category": "critical",
+      "value": "200",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_connections = 200"
+    },
+    {
+      "name": "max_worker_processes",
+      "category": "critical",
+      "value": "12",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_worker_processes = 12"
+    },
+    {
+      "name": "max_parallel_workers",
+      "category": "critical",
+      "value": 10,
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_workers = 10"
+    },
+    {
+      "name": "max_wal_size",
+      "category": "critical",
+      "value": "16GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_wal_size = 16GB"
+    },
+    {
+      "name": "min_wal_size",
+      "category": "critical",
+      "value": "4GB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "min_wal_size = 4GB"
+    },
+    {
+      "name": "checkpoint_timeout",
+      "category": "critical",
+      "value": "15min",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "checkpoint_timeout = 15min"
+    },
+    {
+      "name": "checkpoint_completion_target",
+      "category": "critical",
+      "value": "0.95",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "checkpoint_completion_target = 0.95"
+    },
+    {
+      "name": "port",
+      "category": "critical",
+      "value": "5432",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "port = 5432"
+    },
+    {
+      "name": "net.core.somaxconn",
+      "category": "critical",
+      "value": "4096",
+      "location": "docker-compose.yml (services.<name>.sysctls)",
+      "format": "sysctls:\n  net.core.somaxconn: \"4096\""
+    },
+    {
+      "name": "systemd.CPUAffinity",
+      "category": "critical",
+      "value": "0-11",
+      "location": "docker-compose.yml (services.<name>.cpuset)",
+      "format": "cpuset: \"0-11\""
+    },
+    {
+      "name": "wal_buffers",
+      "category": "recommended",
+      "value": "64MB",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_buffers = 64MB"
+    },
+    {
+      "name": "wal_compression",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "wal_compression = on"
+    },
+    {
+      "name": "effective_io_concurrency",
+      "category": "recommended",
+      "value": "256",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "effective_io_concurrency = 256"
+    },
+    {
+      "name": "random_page_cost",
+      "category": "recommended",
+      "value": "1.1",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "random_page_cost = 1.1"
+    },
+    {
+      "name": "listen_addresses",
+      "category": "critical",
+      "value": "*",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "listen_addresses = '*'"
+    },
+    {
+      "name": "tcp_keepalives_idle",
+      "category": "recommended",
+      "value": "120",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "tcp_keepalives_idle = 120"
+    },
+    {
+      "name": "max_parallel_workers_per_gather",
+      "category": "recommended",
+      "value": 3,
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_workers_per_gather = 3"
+    },
+    {
+      "name": "max_parallel_maintenance_workers",
+      "category": "recommended",
+      "value": "4",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_parallel_maintenance_workers = 4"
+    },
+    {
+      "name": "autovacuum_max_workers",
+      "category": "recommended",
+      "value": "3",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_max_workers = 3"
+    },
+    {
+      "name": "autovacuum_vacuum_cost_limit",
+      "category": "recommended",
+      "value": 2000,
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_vacuum_cost_limit = 2000"
+    },
+    {
+      "name": "autovacuum_vacuum_cost_delay",
+      "category": "recommended",
+      "value": "5ms",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_vacuum_cost_delay = 5ms"
+    },
+    {
+      "name": "autovacuum_naptime",
+      "category": "recommended",
+      "value": "10s",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "autovacuum_naptime = 10s"
+    },
+    {
+      "name": "jit",
+      "category": "recommended",
+      "value": "off",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "jit = off"
+    },
+    {
+      "name": "huge_pages",
+      "category": "recommended",
+      "value": "try",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "huge_pages = try"
+    },
+    {
+      "name": "shared_preload_libraries",
+      "category": "recommended",
+      "value": "pg_stat_statements",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "shared_preload_libraries = 'pg_stat_statements'"
+    },
+    {
+      "name": "logging_collector",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "logging_collector = on"
+    },
+    {
+      "name": "log_directory",
+      "category": "recommended",
+      "value": "/var/log/postgresql",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_directory = '/var/log/postgresql'"
+    },
+    {
+      "name": "log_min_duration_statement",
+      "category": "recommended",
+      "value": "250ms",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_min_duration_statement = 250ms"
+    },
+    {
+      "name": "log_checkpoints",
+      "category": "recommended",
+      "value": "on",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_checkpoints = on"
+    },
+    {
+      "name": "log_line_prefix",
+      "category": "recommended",
+      "value": "%m [%p] %q%u@%d ",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "log_line_prefix = '%m [%p] %q%u@%d '"
+    },
+    {
+      "name": "systemd.LimitNOFILE",
+      "category": "critical",
+      "value": "1048576",
+      "location": "docker-compose.yml (services.<name>.ulimits)",
+      "format": "ulimits:\n  nofile:\n    soft: 1048576\n    hard: 1048576"
+    },
+    {
+      "name": "fs.file-max",
+      "category": "critical",
+      "value": "2097152",
+      "location": "/etc/sysctl.d/99-postgres-tuning.conf (host)",
+      "format": "fs.file-max = 2097152"
+    },
+    {
+      "name": "vm.swappiness",
+      "category": "recommended",
+      "value": "1",
+      "location": "/etc/sysctl.d/99-postgres-tuning.conf (host)",
+      "format": "vm.swappiness = 1"
+    },
+    {
+      "name": "vm.dirty_background_ratio",
+      "category": "recommended",
+      "value": "5",
+      "location": "/etc/sysctl.d/99-postgres-tuning.conf (host)",
+      "format": "vm.dirty_background_ratio = 5"
+    },
+    {
+      "name": "vm.dirty_ratio",
+      "category": "recommended",
+      "value": "15",
+      "location": "/etc/sysctl.d/99-postgres-tuning.conf (host)",
+      "format": "vm.dirty_ratio = 15"
+    },
+    {
+      "name": "mount_opts[/var/lib/postgresql]",
+      "category": "recommended",
+      "value": "noatime,nodiratime",
+      "location": "/etc/fstab (host filesystem holding PGDATA)",
+      "format": "UUID=<device-uuid> /var/lib/postgresql ext4 defaults,noatime,nodiratime 0 2"
+    },
+    {
+      "name": "mount_opts[/var/lib/postgresql/pg_wal]",
+      "category": "recommended",
+      "value": "noatime,nodiratime",
+      "location": "/etc/fstab (host filesystem holding pg_wal)",
+      "format": "UUID=<device-uuid> /var/lib/postgresql/pg_wal ext4 defaults,noatime,nodiratime 0 2"
+    },
+    {
+      "name": "synchronous_commit",
+      "category": "recommended",
+      "value": "off",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "synchronous_commit = off"
+    },
+    {
+      "name": "max_files_per_process",
+      "category": "recommended",
+      "value": "50000",
+      "location": "/var/lib/postgresql/data/postgresql.conf",
+      "format": "max_files_per_process = 50000"
+    }
+  ],
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_01_full_no_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\n\nservices:\n  postgresql:\n    image: postgres:17\n    container_name: postgresql\n    restart: unless-stopped\n\n    # Apply kernel/network tuning inside the container\n    sysctls:\n      net.core.somaxconn: \"4096\"\n\n    # Pin container to CPUs 0-11 (matches systemd.CPUAffinity requirement)\n    cpuset: \"0-11\"\n\n    # Raise file descriptor limits (LimitNOFILE)\n    ulimits:\n      nofile:\n        soft: 1048576\n        hard: 1048576\n\n    environment:\n      # Required by the official image\n      POSTGRES_PASSWORD: \"s3cur3P4ssw0rd!\"\n      # Optional initdb args (kept simple and compatible)\n      POSTGRES_INITDB_ARGS: \"--encoding=UTF8 --locale=C\"\n\n    # Force PostgreSQL to use the provided configuration file\n    command: postgres -c config_file=/etc/postgresql/postgresql.conf\n\n    ports:\n      - \"5432:5432\"\n\n    volumes:\n      # Main PostgreSQL config (mounted read-only)\n      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro\n\n      # Data directory (PGDATA). Docker will create the host dir if missing.\n      - ./data:/var/lib/postgresql/data\n\n      # Place WAL on its own bind mount for performance/management\n      - ./pg_wal:/var/lib/postgresql/data/pg_wal\n\n      # File logging target configured in postgresql.conf\n      - ./logs:/var/log/postgresql\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_01_full_no_pm/deploy/postgresql.conf",
+      "content": "# -----------------------------\n# PostgreSQL configuration file\n# -----------------------------\n#\n# This file consists of lines of the form:\n#   name = value\n# Whitespace may be used. Comments start with '#'.\n# Units: kB, MB, GB for sizes; ms, s, min for times.\n# This file is read at server start and on SIGHUP for most parameters.\n#\n# Base: Derived from the upstream default shipped in the official Docker image.\n# Tuning: Adjusted for a 12 vCPU / 16 GB RAM host as provided in the task.\n#\n# IMPORTANT: This file is used via:\n#   postgres -c config_file=/etc/postgresql/postgresql.conf\n# in docker-compose.yml.\n\n\n#------------------------------------------------------------------------------\n# FILE LOCATIONS\n#------------------------------------------------------------------------------\n# (PGDATA is set by the image to /var/lib/postgresql/data)\n#data_directory = 'ConfigDir'\n#hba_file = 'ConfigDir/pg_hba.conf'\n#ident_file = 'ConfigDir/pg_ident.conf'\n#external_pid_file = 'postmaster.pid'\n\n\n#------------------------------------------------------------------------------\n# CONNECTIONS AND AUTHENTICATION\n#------------------------------------------------------------------------------\n# Listen on all interfaces (container publishes 5432/tcp)\nlisten_addresses = '*'\nport = 5432\nmax_connections = 200\n# TCP keepalive tuning\ntcp_keepalives_idle = 120\n\n# Authentication is managed by pg_hba.conf created by the Docker image.\n# For new clusters (empty PGDATA), it defaults to scram-sha-256 for host lines\n# unless POSTGRES_HOST_AUTH_METHOD is overridden.\n\n\n#------------------------------------------------------------------------------\n# RESOURCE USAGE (except WAL)\n#------------------------------------------------------------------------------\nshared_buffers = 256MB\nwork_mem = 256kB\nmaintenance_work_mem = 1024MB        # VACUUM/CREATE INDEX, etc.\neffective_cache_size = 12288MB       # estimate of OS file cache for planner\n\nmax_worker_processes = 12\nmax_parallel_workers = 10\nmax_parallel_workers_per_gather = 3\nmax_parallel_maintenance_workers = 4\n\n# I/O behavior\nrandom_page_cost = 1.1\n# For Linux with capable storage; requires posix_fadvise support\neffective_io_concurrency = 256\n\n# JIT can add latency for OLTP-sized queries; disable unless needed\njit = off\n\n# Huge pages may reduce overhead when available\nhuge_pages = try\n\n# File descriptors (raise OS ulimit accordingly; set in docker-compose.yml)\nmax_files_per_process = 50000\n\n\n#------------------------------------------------------------------------------\n# WRITE AHEAD LOG\n#------------------------------------------------------------------------------\nwal_level = replica\nsynchronous_commit = off\nwal_buffers = 64MB\nwal_compression = on\nmax_wal_size = 16GB\nmin_wal_size = 4GB\n\n\n#------------------------------------------------------------------------------\n# CHECKPOINTS\n#------------------------------------------------------------------------------\ncheckpoint_timeout = 15min\ncheckpoint_completion_target = 0.95\n\n\n#------------------------------------------------------------------------------\n# REPLICATION (defaults retained; adjust if using replicas)\n#------------------------------------------------------------------------------\n#max_wal_senders = 10\n#wal_keep_size = 0\n#hot_standby = on\n\n\n#------------------------------------------------------------------------------\n# QUERY TUNING\n#------------------------------------------------------------------------------\n# Enable pg_stat_statements for query analytics\nshared_preload_libraries = 'pg_stat_statements'\n# (You can CREATE EXTENSION pg_stat_statements; in each DB to use it.)\n\n\n#------------------------------------------------------------------------------\n# AUTOVACUUM PARAMETERS\n#------------------------------------------------------------------------------\nautovacuum = on\nautovacuum_max_workers = 3\nautovacuum_vacuum_cost_limit = 2000\nautovacuum_vacuum_cost_delay = 5ms\nautovacuum_naptime = 10s\n\n\n#------------------------------------------------------------------------------\n# ERROR REPORTING AND LOGGING\n#------------------------------------------------------------------------------\n# Write logs to a bind-mounted directory to persist outside the container\nlogging_collector = on\nlog_directory = '/var/log/postgresql'\n# log_filename defaults are fine (postgresql-%Y-%m-%d_%H%M%S.log)\n# Keep log volume manageable by relying on external log rotation if desired\n#log_rotation_age = 1d\n#log_rotation_size = 10MB\n\n# Log slow statements for troubleshooting\nlog_min_duration_statement = 250ms\nlog_checkpoints = on\nlog_line_prefix = '%m [%p] %q%u@%d '\n\n# General log verbosity (keep moderate)\n#log_min_messages = warning\n#log_connections = off\n#log_disconnections = off\n\n\n#------------------------------------------------------------------------------\n# CLIENT CONNECTION DEFAULTS\n#------------------------------------------------------------------------------\n#search_path = '\"$user\", public'\n#statement_timeout = 0\n#idle_in_transaction_session_timeout = 0\n#lock_timeout = 0\n#idle_session_timeout = 0\n#tcp_keepalives_interval = 0\n#tcp_keepalives_count = 0\n\n\n#------------------------------------------------------------------------------\n# LOCK MANAGEMENT\n#------------------------------------------------------------------------------\n#deadlock_timeout = 1s\n\n\n#------------------------------------------------------------------------------\n# VERSION/PLATFORM COMPATIBILITY\n#------------------------------------------------------------------------------\n# These are left at defaults; adjust only with specific compatibility needs.\n#standard_conforming_strings = on\n#escape_string_warning = off\n#transform_null_equals = off\n\n\n#------------------------------------------------------------------------------\n# RUNTIME STATISTICS\n#------------------------------------------------------------------------------\n#track_activities = on\n#track_counts = on\n#track_io_timing = off\n#track_functions = none\n#compute_query_id = auto\n#default_statistics_target = 100\n\n\n#------------------------------------------------------------------------------\n# CONFIG FILE INCLUDES\n#------------------------------------------------------------------------------\n#include_dir = 'conf.d'\n\n# End of postgresql.conf\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_01_full_no_pm/deploy/99-postgres-tuning.conf",
+      "content": "# Host kernel tuning for PostgreSQL (apply on the Docker host)\n# Copy to /etc/sysctl.d/ and run: sudo sysctl --system\n\n# Increase max open files system-wide to support high FD usage\nfs.file-max = 2097152\n\n# Keep anonymous memory pressure low; avoid swapping out PostgreSQL\nvm.swappiness = 1\n\n# Soften background writeback to reduce latency spikes\nvm.dirty_background_ratio = 5\nvm.dirty_ratio = 15\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ],
+  "steps": [
+    {
+      "id": "install-pull-postgres-image",
+      "phase": "install",
+      "description": "Pull the PostgreSQL 17 Docker image (idempotent).",
+      "command": "docker pull postgres:17",
+      "expected_result": "The postgres:17 image is present locally (downloaded or already up to date).",
+      "on_error": "stop",
+      "dependencies": []
+    },
+    {
+      "id": "configure-create-bind-mount-dirs",
+      "phase": "configure",
+      "description": "Create bind-mount directories for data, WAL, and logs; ensure logs are writable.",
+      "command": "set -euo pipefail\nWD=\"/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_01_full_no_pm/deploy\"\nmkdir -p \"$WD/data\" \"$WD/pg_wal\" \"$WD/logs\"\n# Best-effort to make logs writable by postgres user inside container\nif command -v sudo >/dev/null 2>&1; then SUDO=\"sudo -n\"; else SUDO=\"\"; fi\n$SUDO chown -R 999:999 \"$WD/logs\" 2>/dev/null || $SUDO chmod -R 0775 \"$WD/logs\" 2>/dev/null || chmod -R 0775 \"$WD/logs\" 2>/dev/null || true\n",
+      "expected_result": "Directories /home/lukas/uni/ma-audit/runs/test_results/postgresql/run_01_full_no_pm/deploy/{data,pg_wal,logs} exist and logs are writable.",
+      "on_error": "stop",
+      "dependencies": [
+        "install-pull-postgres-image"
+      ]
+    },
+    {
+      "id": "configure-copy-sysctl-config",
+      "phase": "configure",
+      "description": "Install host kernel tuning configuration for PostgreSQL (sysctl).",
+      "command": "set -euo pipefail\nSRC=\"/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_01_full_no_pm/deploy/99-postgres-tuning.conf\"\nDST=\"/etc/sysctl.d/99-postgres-tuning.conf\"\nif [ ! -f \"$DST\" ] || ! cmp -s \"$SRC\" \"$DST\"; then\n  sudo install -m 0644 -o root -g root -T \"$SRC\" \"$DST\"\nelse\n  echo \"Sysctl config already up-to-date\"\nfi\n",
+      "expected_result": "/etc/sysctl.d/99-postgres-tuning.conf exists and matches the provided file.",
+      "on_error": "stop",
+      "dependencies": []
+    },
+    {
+      "id": "configure-apply-sysctl",
+      "phase": "configure",
+      "description": "Apply kernel tuning values from sysctl.d.",
+      "command": "sudo sysctl --system",
+      "expected_result": "sysctl reports loading /etc/sysctl.d/99-postgres-tuning.conf and values applied without error.",
+      "on_error": "stop",
+      "dependencies": [
+        "configure-copy-sysctl-config"
+      ]
+    },
+    {
+      "id": "configure-remove-existing-container",
+      "phase": "configure",
+      "description": "Remove any existing container named 'postgresql' to avoid conflicts.",
+      "command": "docker rm -f postgresql >/dev/null 2>&1 || true",
+      "expected_result": "No container named 'postgresql' exists.",
+      "on_error": "continue",
+      "dependencies": []
+    },
+    {
+      "id": "configure-start-with-docker-compose",
+      "phase": "configure",
+      "description": "Start PostgreSQL via docker-compose using the provided compose file.",
+      "command": "set -euo pipefail\nCOMPOSE_FILE=\"/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_01_full_no_pm/deploy/docker-compose.yml\"\nif command -v docker-compose >/dev/null 2>&1; then\n  docker-compose -f \"$COMPOSE_FILE\" up -d --remove-orphans\nelif docker compose version >/dev/null 2>&1; then\n  docker compose -f \"$COMPOSE_FILE\" up -d --remove-orphans\nelse\n  echo \"docker-compose or docker compose not found\" >&2\n  exit 1\nfi\n",
+      "expected_result": "The 'postgresql' service is created and the container is running in detached mode.",
+      "on_error": "stop",
+      "dependencies": [
+        "configure-create-bind-mount-dirs",
+        "configure-apply-sysctl",
+        "configure-remove-existing-container"
+      ]
+    },
+    {
+      "id": "validate-wait-for-ready",
+      "phase": "validate",
+      "description": "Wait until PostgreSQL reports readiness inside the container.",
+      "command": "set -euo pipefail\nfor i in $(seq 1 60); do\n  if docker exec postgresql pg_isready -U postgres -h localhost -p 5432 >/dev/null 2>&1; then\n    echo \"PostgreSQL is ready\"\n    exit 0\n  fi\n  sleep 1\ndone\necho \"PostgreSQL did not become ready in time\" >&2\ndocker logs --tail 200 postgresql >&2 || true\nexit 1\n",
+      "expected_result": "pg_isready returns 'accepting connections' within the timeout.",
+      "on_error": "stop",
+      "dependencies": [
+        "configure-start-with-docker-compose"
+      ]
+    },
+    {
+      "id": "validate-container-running",
+      "phase": "validate",
+      "description": "Ensure the 'postgresql' container is running.",
+      "command": "docker ps --filter \"name=^postgresql$\" --format '{{.Names}}' | grep -x postgresql",
+      "expected_result": "Command outputs 'postgresql'.",
+      "on_error": "stop",
+      "dependencies": [
+        "validate-wait-for-ready"
+      ]
+    },
+    {
+      "id": "validate-config-file-path",
+      "phase": "validate",
+      "description": "Verify PostgreSQL is using the mounted configuration file.",
+      "command": "docker exec -u postgres postgresql psql -Atqc \"SHOW config_file;\" | grep -x \"/etc/postgresql/postgresql.conf\"",
+      "expected_result": "The reported config_file path is /etc/postgresql/postgresql.conf.",
+      "on_error": "stop",
+      "dependencies": [
+        "validate-container-running"
+      ]
+    },
+    {
+      "id": "validate-key-settings",
+      "phase": "validate",
+      "description": "Validate important PostgreSQL settings from the provided configuration.",
+      "command": "docker exec -u postgres postgresql sh -lc \"psql -Atc \\\"SHOW listen_addresses;\\\" | grep -x '\\\\*' && psql -Atc \\\"SHOW shared_buffers;\\\" | egrep -x '4096MB|4GB' && psql -Atc \\\"SHOW wal_compression;\\\" | egrep -x 'on|pglz|lz4|zstd' && psql -Atc \\\"SHOW synchronous_commit;\\\" | grep -x off && psql -Atc \\\"SHOW log_directory;\\\" | grep -x '/var/log/postgresql'\"",
+      "expected_result": "All checks succeed: listen_addresses='*', shared_buffers\u22484GB, wal_compression enabled (on/pglz/lz4/zstd), synchronous_commit=off, log_directory=/var/log/postgresql.",
+      "on_error": "stop",
+      "dependencies": [
+        "validate-config-file-path"
+      ]
+    },
+    {
+      "id": "validate-logs-written",
+      "phase": "validate",
+      "description": "Confirm PostgreSQL has written log files to the host-mounted logs directory.",
+      "command": "test -d \"/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_01_full_no_pm/deploy/logs\" && ls -1 \"/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_01_full_no_pm/deploy/logs\" 2>/dev/null | grep -q .",
+      "expected_result": "At least one log file exists in the logs directory.",
+      "on_error": "stop",
+      "dependencies": [
+        "validate-key-settings"
+      ]
+    },
+    {
+      "id": "validate-port-mapping",
+      "phase": "validate",
+      "description": "Verify host port 5432 is mapped to the container.",
+      "command": "docker inspect -f '{{(index (index .NetworkSettings.Ports \"5432/tcp\") 0).HostPort}}' postgresql | grep -x 5432",
+      "expected_result": "The container's 5432/tcp is published on host port 5432.",
+      "on_error": "stop",
+      "dependencies": [
+        "validate-container-running"
+      ]
+    },
+    {
+      "id": "validate-sysctl-applied",
+      "phase": "validate",
+      "description": "Confirm that host sysctl tuning values are applied.",
+      "command": "set -euo pipefail\n[ \"$(sysctl -n fs.file-max)\" = \"2097152\" ] && [ \"$(sysctl -n vm.swappiness)\" = \"1\" ] && [ \"$(sysctl -n vm.dirty_background_ratio)\" = \"5\" ] && [ \"$(sysctl -n vm.dirty_ratio)\" = \"15\" ]",
+      "expected_result": "sysctl values match: fs.file-max=2097152, vm.swappiness=1, vm.dirty_background_ratio=5, vm.dirty_ratio=15.",
+      "on_error": "stop",
+      "dependencies": [
+        "configure-apply-sysctl"
+      ]
+    }
+  ],
+  "validation": {
+    "checks": [
+      {
+        "name": "wait-for-postgres-ready",
+        "command": "sh -lc 'i=0; while [ $i -lt 60 ]; do docker exec postgresql pg_isready -q -h 127.0.0.1 -p 5432 && exit 0; i=$((i+1)); sleep 2; done; exit 1'",
+        "expected_output": "pg_isready inside container reports accepting connections on 127.0.0.1:5432",
+        "required": true
+      },
+      {
+        "name": "container-running",
+        "command": "docker ps --filter name=postgresql --filter status=running -q | grep -q .",
+        "expected_output": "Container named 'postgresql' is running",
+        "required": true
+      },
+      {
+        "name": "config-file-present",
+        "command": "docker exec postgresql test -r /etc/postgresql/postgresql.conf",
+        "expected_output": "postgresql.conf exists and is readable inside container",
+        "required": true
+      },
+      {
+        "name": "config-file-active-in-server",
+        "command": "docker exec postgresql psql -U postgres -tA -c \"SHOW config_file;\" | grep -qx \"/etc/postgresql/postgresql.conf\"",
+        "expected_output": "Server reports active config_file is /etc/postgresql/postgresql.conf",
+        "required": true
+      },
+      {
+        "name": "config-file-applied-via-cmdline",
+        "command": "docker exec postgresql sh -lc 'ps -o args= 1 | grep -q \"config_file=/etc/postgresql/postgresql.conf\"'",
+        "expected_output": "Postgres main process was started with -c config_file=/etc/postgresql/postgresql.conf",
+        "required": false
+      },
+      {
+        "name": "pg-setting-port-5432",
+        "command": "docker exec postgresql psql -U postgres -tA -c \"SHOW port;\" | grep -qx \"5432\"",
+        "expected_output": "PostgreSQL is configured to use port 5432",
+        "required": true
+      },
+      {
+        "name": "pg-setting-listen-all",
+        "command": "docker exec postgresql psql -U postgres -tA -c \"SHOW listen_addresses;\" | grep -Fxq \"*\"",
+        "expected_output": "listen_addresses is set to *",
+        "required": true
+      },
+      {
+        "name": "pg-setting-logging-collector-on",
+        "command": "docker exec postgresql psql -U postgres -tA -c \"SHOW logging_collector;\" | grep -qx \"on\"",
+        "expected_output": "logging_collector is enabled",
+        "required": true
+      },
+      {
+        "name": "pg-setting-shared-preload-libraries",
+        "command": "docker exec postgresql psql -U postgres -tA -c \"SHOW shared_preload_libraries;\" | grep -Fq \"pg_stat_statements\"",
+        "expected_output": "shared_preload_libraries contains pg_stat_statements",
+        "required": false
+      },
+      {
+        "name": "pg-setting-log-directory",
+        "command": "docker exec postgresql psql -U postgres -tA -c \"SHOW log_directory;\" | grep -qx \"/var/log/postgresql\"",
+        "expected_output": "log_directory is set to /var/log/postgresql",
+        "required": false
+      },
+      {
+        "name": "logs-written-to-mounted-dir",
+        "command": "docker exec postgresql sh -lc 'ls -1 /var/log/postgresql/postgresql-*.log >/dev/null 2>&1'",
+        "expected_output": "At least one PostgreSQL log file exists in /var/log/postgresql",
+        "required": true
+      },
+      {
+        "name": "data-dir-initialized",
+        "command": "docker exec postgresql test -f /var/lib/postgresql/data/PG_VERSION",
+        "expected_output": "PG_VERSION exists indicating data directory is initialized",
+        "required": true
+      },
+      {
+        "name": "port-mapping-inspect-5432",
+        "command": "docker inspect -f '{{ (index (index .NetworkSettings.Ports \"5432/tcp\") 0).HostPort }}' postgresql | grep -qx '5432'",
+        "expected_output": "Container port 5432 is mapped to host port 5432",
+        "required": true
+      },
+      {
+        "name": "host-port-5432-accepting",
+        "command": "docker run --rm --network host postgres:17 pg_isready -q -h 127.0.0.1 -p 5432",
+        "expected_output": "Host 127.0.0.1:5432 is accepting PostgreSQL connections",
+        "required": false
+      },
+      {
+        "name": "container-sysctl-somaxconn-4096",
+        "command": "docker exec postgresql sh -lc 'sysctl -n net.core.somaxconn | grep -qx 4096'",
+        "expected_output": "Container sysctl net.core.somaxconn is 4096",
+        "required": true
+      },
+      {
+        "name": "host-sysctl-swappiness-1",
+        "command": "sysctl -n vm.swappiness | grep -qx 1",
+        "expected_output": "Host vm.swappiness is set to 1",
+        "required": true
+      },
+      {
+        "name": "host-sysctl-file-max",
+        "command": "sysctl -n fs.file-max | grep -qx 2097152",
+        "expected_output": "Host fs.file-max is set to 2097152",
+        "required": false
+      },
+      {
+        "name": "host-sysctl-dirty-background-ratio",
+        "command": "sysctl -n vm.dirty_background_ratio | grep -qx 5",
+        "expected_output": "Host vm.dirty_background_ratio is set to 5",
+        "required": false
+      },
+      {
+        "name": "host-sysctl-dirty-ratio",
+        "command": "sysctl -n vm.dirty_ratio | grep -qx 15",
+        "expected_output": "Host vm.dirty_ratio is set to 15",
+        "required": false
+      },
+      {
+        "name": "logs-contain-ready-message",
+        "command": "docker logs postgresql 2>&1 | grep -q 'database system is ready to accept connections'",
+        "expected_output": "Container logs show readiness message",
+        "required": false
+      }
+    ]
+  },
+  "rollback": {
+    "steps": [
+      {
+        "description": "Revert 'validate-sysctl-applied' (no action required)",
+        "command": "true"
+      },
+      {
+        "description": "Revert 'validate-port-mapping' (no action required)",
+        "command": "true"
+      },
+      {
+        "description": "Revert 'validate-logs-written' (no action required)",
+        "command": "true"
+      },
+      {
+        "description": "Revert 'validate-key-settings' (no action required)",
+        "command": "true"
+      },
+      {
+        "description": "Revert 'validate-config-file-path' (no action required)",
+        "command": "true"
+      },
+      {
+        "description": "Revert 'validate-container-running' (no action required)",
+        "command": "true"
+      },
+      {
+        "description": "Revert 'validate-wait-for-ready' (no action required)",
+        "command": "true"
+      },
+      {
+        "description": "Stop and remove PostgreSQL services started by docker-compose (do not delete volumes)",
+        "command": "docker compose down || docker-compose down"
+      },
+      {
+        "description": "Revert 'configure-remove-existing-container' (cannot restore previously removed containers; no action)",
+        "command": "true"
+      },
+      {
+        "description": "Revert 'configure-apply-sysctl' (reload will be handled after removing config in next step)",
+        "command": "true"
+      },
+      {
+        "description": "Remove PostgreSQL sysctl config file(s) and reload system settings",
+        "command": "sh -c 'changed=0; for f in /etc/sysctl.d/99-postgresql.conf /etc/sysctl.d/90-postgresql.conf /etc/sysctl.d/postgresql.conf; do if [ -f \"$f\" ]; then sudo rm -f \"$f\"; changed=1; fi; done; if [ \"$changed\" -eq 1 ]; then sudo sysctl --system; fi'"
+      },
+      {
+        "description": "Revert 'configure-create-bind-mount-dirs' (keep data directories; no deletion to avoid data loss)",
+        "command": "true"
+      },
+      {
+        "description": "Remove pulled PostgreSQL images (safe; does not remove user data or volumes)",
+        "command": "sh -c 'imgs=$(docker images \"postgres:*\" -q); if [ -n \"$imgs\" ]; then docker rmi -f $imgs; fi'"
+      }
+    ]
+  }
+}

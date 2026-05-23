@@ -1,0 +1,105 @@
+{
+  "meta": {
+    "run_id": "85eba128-8095-432f-861e-7e956fbdacde",
+    "timestamp": "2026-04-21T04:52:20.168064Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx (vpxenc/vpxdec) is a CLI encoder, not a service\u2014per rules CLI tools MUST be bare-metal to avoid container overhead and maximize SIMD performance; Ubuntu 22.04 uses apt.",
+    "tool_type": "cli"
+  },
+  "parameters": [
+    {
+      "name": "--threads",
+      "category": "critical",
+      "value": 12,
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "--row-mt",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--row-mt 1"
+    },
+    {
+      "name": "--tile-columns",
+      "category": "recommended",
+      "value": 3,
+      "location": "command-line",
+      "format": "--tile-columns 2"
+    },
+    {
+      "name": "--cpu-used",
+      "category": "critical",
+      "value": 8,
+      "location": "command-line",
+      "format": "--cpu-used 8"
+    },
+    {
+      "name": "--passes",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--passes 1"
+    },
+    {
+      "name": "--deadline",
+      "category": "critical",
+      "value": "good",
+      "location": "command-line",
+      "format": "--deadline good"
+    },
+    {
+      "name": "--codec",
+      "category": "critical",
+      "value": "vp9",
+      "location": "command-line",
+      "format": "--codec vp9"
+    },
+    {
+      "name": "--tile-rows",
+      "category": "recommended",
+      "value": 0,
+      "location": "command-line",
+      "format": "--tile-rows 0"
+    },
+    {
+      "name": "--end-usage",
+      "category": "recommended",
+      "value": "q",
+      "location": "command-line",
+      "format": "--end-usage cq"
+    },
+    {
+      "name": "--cq-level",
+      "category": "recommended",
+      "value": 38,
+      "location": "command-line",
+      "format": "--cq-level 32"
+    },
+    {
+      "name": "--aq-mode",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--aq-mode 1"
+    },
+    {
+      "name": "--lag-in-frames",
+      "category": "recommended",
+      "value": 0,
+      "location": "command-line",
+      "format": "--lag-in-frames 0"
+    }
+  ],
+  "config_files": [],
+  "steps": [],
+  "validation": {},
+  "rollback": {}
+}

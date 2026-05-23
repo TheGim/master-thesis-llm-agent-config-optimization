@@ -1,0 +1,318 @@
+{
+  "meta": {
+    "run_id": "4dc15593-1826-4963-a7bc-636a96991d5f",
+    "timestamp": "2026-04-19T00:16:25.043651Z",
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_05_mod_no_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_05_mod_no_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "shared_buffers": {
+      "name": "shared_buffers",
+      "category": "critical",
+      "plan_entry": {
+        "name": "shared_buffers",
+        "proposed": "4096MB",
+        "reason": "≈25% of 16GB RAM per sizing (balanced for PG cache vs OS cache)"
+      },
+      "queries": [
+        "PostgreSQL 16 documentation resource consumption parameters shared_buffers effective_cache_size work_mem maintenance_work_mem",
+        "PostgreSQL pg_stat_statements documentation 16 shared_preload_libraries",
+        "PostgreSQL wal_buffers auto-tuned documentation 16"
+      ],
+      "summary": {
+        "name": "shared_buffers",
+        "category": "critical",
+        "summary": "Size of PostgreSQL’s shared memory buffer cache for table/index pages. A primary lever for cache hit rate and I/O reduction. Larger values can cut disk reads/writes and improve latency/throughput, but reduce RAM available to the OS page cache and other processes. Change requires server restart.",
+        "guidance": "High-performance baseline on a dedicated 16GB host: set shared_buffers = 4096MB (~25%) as proposed. Keep enough RAM for the OS page cache and other PostgreSQL memory (work_mem, maintenance_work_mem, autovacuum, replication, parallelism). Adjust by workload: OLTP often benefits up to a few GB; beyond that, gains taper as the OS cache already helps. If the server is not dedicated or runs large per-session memory, use 2–3GB instead. Containers: size against the cgroup memory limit and leave 20–30% for the OS cache. Filesystems with their own caches (e.g., ZFS ARC) usually warrant a smaller setting (≈8–15% of RAM). Linux: consider huge_pages=try when shared_buffers ≥ 4GB and provision vm.nr_hugepages; avoid swap; on NUMA, prefer interleaving/balanced allocation. Validate after change: ensure near-zero swap under load; watch cache/buffer hit ratios, pg_stat_bgwriter (checkpoints_timed/requested, buffers_backend/buffers_checkpoint), and write latency. Increase/decrease in 1–2GB steps and benchmark end-to-end latency and throughput. Note: requires restart to take effect.",
+        "risks": [
+          "Oversizing starves the OS page cache, increasing read latency and total I/O.",
+          "Swapping or cgroup OOM kills under load if memory is overcommitted.",
+          "Longer checkpoints and higher write amplification causing latency spikes.",
+          "Startup failure if required shared memory or huge pages are unavailable.",
+          "Increased buffer/LWLock contention at very large sizes for some workloads.",
+          "NUMA imbalance leading to remote memory accesses and unstable performance.",
+          "Mis-sizing in containers relative to memory limits leads to throttling or eviction."
+        ],
+        "confidence": "low"
+      }
+    },
+    "effective_cache_size": {
+      "name": "effective_cache_size",
+      "category": "critical",
+      "plan_entry": {
+        "name": "effective_cache_size",
+        "proposed": "12GB",
+        "reason": "Estimate of OS cache; matches sizing limit and ~75% of RAM"
+      },
+      "queries": [
+        "PostgreSQL 16 documentation resource consumption parameters shared_buffers effective_cache_size work_mem maintenance_work_mem",
+        "PostgreSQL WAL configuration checkpoint_timeout max_wal_size wal_compression documentation 16",
+        "PostgreSQL effective_io_concurrency maintenance_io_concurrency documentation",
+        "PostgreSQL logging configuration logging_collector log_min_duration_statement log_checkpoints documentation 16",
+        "Checkpoint tuning in PostgreSQL max_wal_size checkpoint_completion_target practical guide"
+      ],
+      "summary": {
+        "name": "effective_cache_size",
+        "category": "critical",
+        "summary": "Planner hint estimating how much memory is available for disk caching (OS page cache plus shared_buffers). It does not allocate memory, but strongly influences scan/join choices and I/O cost estimates. A realistic value improves performance and reduces unnecessary disk I/O.",
+        "guidance": "- On a dedicated DB host, set to about 60–80% of RAM and roughly 2–3× shared_buffers. Example: with 16 GB RAM and shared_buffers=4 GB, 12 GB is appropriate.\n- Include shared_buffers in the estimate; this value should approximate the OS file cache typically available during the workload.\n- In VMs/containers, cap by the cgroup/container memory limit; subtract other services and leave OS headroom. If memory pressure is expected, target 50–60% instead.\n- Validate with EXPLAIN (ANALYZE, BUFFERS): if plans overuse nested loops/index scans with many random reads, lower it; if too many seq scans despite hot cache, raise moderately.\n- Changeable without restart and can be set per user/session; revisit after workload or memory changes.\n- For high-performance OLTP on fast NVMe, keep realistic (not maximal) and tune alongside random_page_cost and shared_buffers.\n- Energy efficiency: a well-estimated value reduces avoidable I/O and CPU, saving power.",
+        "risks": [
+          "Overestimating cache leads to overly optimistic costs, favoring index scans/nested loops and causing random I/O thrash and latency spikes.",
+          "Underestimating cache favors sequential scans/hash joins, increasing total I/O and runtimes.",
+          "Ignoring VM/container/cgroup limits causes misplans under memory pressure and unstable performance.",
+          "Believing it allocates memory can lead to extreme values that degrade planning decisions.",
+          "Workload or co-located service changes can invalidate the estimate and cause plan regressions."
+        ],
+        "confidence": "low"
+      }
+    },
+    "work_mem": {
+      "name": "work_mem",
+      "category": "critical",
+      "plan_entry": {
+        "name": "work_mem",
+        "proposed": "32MB",
+        "reason": "Per-sort/hash memory sized for high concurrency without OOM risk"
+      },
+      "queries": [
+        "PostgreSQL 16 documentation resource consumption parameters shared_buffers effective_cache_size work_mem maintenance_work_mem",
+        "Docker Compose cpuset-cpus mem_limit ulimits sysctls documentation",
+        "PostgreSQL maintenance_work_mem documentation 16",
+        "Sizing PostgreSQL connections max_connections work_mem practical guide"
+      ],
+      "summary": {
+        "name": "work_mem",
+        "category": "critical",
+        "summary": "Per-operation memory target for sorts, hash joins/aggregates, and materialization before spilling to temporary files. Higher values can speed large joins/sorts by avoiding disk I/O; lower values favor high concurrency and memory safety.",
+        "guidance": "For high-performance with many concurrent sessions, start conservatively (e.g., 16–64MB); 32MB is a common balanced baseline. Remember this is per operation and per worker: a single query can use multiple work_mem allocations (e.g., several sorts/hashes) and each parallel worker can allocate its own. Estimate a safe ceiling: work_mem <= (RAM - shared_buffers - headroom for OS/maintenance/other services) / (active_sessions × avg_ops_per_query × parallel_workers_per_query). Tune empirically: raise if EXPLAIN ANALYZE shows external sorts or multi-batch hashes, or if log_temp_files/pg_stat views show frequent large temp spills; lower if the system swaps or memory pressure rises under peak concurrency. Prefer targeted increases with SET LOCAL or per-role settings for heavy analytics, keeping the global default conservative for OLTP. Monitor with log_temp_files, EXPLAIN ANALYZE (e.g., external merge, Hash Batches), and stats such as pg_stat_database.temp_bytes/temp_files (and temp_* in pg_stat_statements where available).",
+        "risks": [
+          "OOM kills or swapping under high concurrency due to multiplicative per-operation allocations",
+          "Unpredictable peak usage from queries with many sort/hash nodes and parallel workers",
+          "Too low values cause temp file spills, slowing queries and increasing disk I/O and wear",
+          "Temp space exhaustion (pgsql_tmp) leading to query failures",
+          "Executor can exceed the target slightly; treating work_mem as a hard cap is unsafe",
+          "Setting a high global default for occasional heavy queries instead of using per-session overrides"
+        ],
+        "confidence": "low"
+      }
+    },
+    "maintenance_work_mem": {
+      "name": "maintenance_work_mem",
+      "category": "critical",
+      "plan_entry": {
+        "name": "maintenance_work_mem",
+        "proposed": "1GB",
+        "reason": "Accelerates VACUUM/CREATE INDEX on 16GB host"
+      },
+      "queries": [
+        "PostgreSQL 16 documentation resource consumption parameters shared_buffers effective_cache_size work_mem maintenance_work_mem",
+        "PostgreSQL effective_io_concurrency maintenance_io_concurrency documentation",
+        "Docker Compose cpuset-cpus mem_limit ulimits sysctls documentation",
+        "PostgreSQL maintenance_work_mem documentation 16",
+        "Sizing PostgreSQL connections max_connections work_mem practical guide"
+      ],
+      "summary": {
+        "name": "maintenance_work_mem",
+        "category": "critical",
+        "summary": "Per-operation memory limit for maintenance tasks (e.g., VACUUM, CREATE INDEX, REINDEX, ALTER TABLE ADD FOREIGN KEY). Larger values reduce external sorting and I/O during these tasks, accelerating completion and lowering I/O amplification; applied per operation and often per parallel worker.",
+        "guidance": "- High-performance on 16GB host: 1GB can be appropriate if maintenance concurrency is tightly controlled. Cap total concurrent maintenance memory so that (concurrent maintenance ops × maintenance_work_mem) + other server memory never pressures RAM.\n- Control multiplicative effects: set autovacuum_work_mem explicitly (else many autovacuum workers may each use maintenance_work_mem); limit autovacuum_max_workers and max_parallel_maintenance_workers; avoid many simultaneous CREATE INDEX jobs.\n- Start with 256–512MB if the server is shared or containerized; raise toward 1GB only on dedicated hosts with fast storage and low maintenance concurrency. Prefer gradual increases while monitoring spills and swap.\n- Monitor and tune: enable log_temp_files to detect spills; watch swap and I/O utilization; review pg_stat_progress_vacuum and index build durations. If frequent temp-file usage occurs during maintenance, increase this setting; if swapping occurs, lower it and/or reduce concurrency.\n- Operational tips: schedule large VACUUM/REINDEX/CREATE INDEX off-peak; when parallel index builds are used, remember memory is per worker; consider spreading work with vacuumdb --jobs while keeping per-op memory moderate.\n- Energy/perf trade-off: higher values that keep operations in-memory reduce runtime and disk I/O (often more energy-efficient overall); overly high values that induce swapping/OOM cause severe slowdowns and wasted energy.",
+        "risks": [
+          "Memory overcommit: concurrent maintenance operations (and parallel workers) multiply usage, causing swapping or OOM kills.",
+          "Autovacuum may consume this amount per worker if autovacuum_work_mem is -1, amplifying total memory demand.",
+          "Parallel CREATE INDEX and VACUUM can allocate up to maintenance_work_mem per worker, unexpectedly increasing usage.",
+          "Too low a value causes external sort/temp-file spills, prolonging VACUUM/INDEX builds and increasing I/O and bloat.",
+          "On containerized or memory-capped systems, high settings can trigger cgroup OOM and database crashes.",
+          "On low-memory/32-bit environments, large allocations may fail, reducing robustness."
+        ],
+        "confidence": "low"
+      }
+    },
+    "max_connections": {
+      "name": "max_connections",
+      "category": "critical",
+      "plan_entry": {
+        "name": "max_connections",
+        "proposed": 200,
+        "reason": "Concurrency headroom while keeping per-conn memory manageable"
+      },
+      "queries": [
+        "PostgreSQL WAL configuration checkpoint_timeout max_wal_size wal_compression documentation 16",
+        "PostgreSQL parallel query settings max_parallel_workers max_worker_processes documentation 16",
+        "PostgreSQL SSL configuration ssl_cert_file ssl_key_file documentation 16",
+        "Linux sysctl somaxconn tcp_max_syn_backlog keepalive documentation",
+        "PostgreSQL max_files_per_process documentation 16",
+        "pgbouncer documentation configuration max_client_conn pooling",
+        "Checkpoint tuning in PostgreSQL max_wal_size checkpoint_completion_target practical guide",
+        "Sizing PostgreSQL connections max_connections work_mem practical guide"
+      ],
+      "summary": {
+        "name": "max_connections",
+        "category": "critical",
+        "summary": "Sets the maximum number of concurrent client connections to the PostgreSQL server. Higher values increase concurrency headroom but expand shared memory structures and per-backend memory, raising CPU context-switching and lock contention, which can hurt throughput and latency if many sessions are active. With pooling, a moderate value maintains performance while conserving memory and energy.",
+        "guidance": "For high-performance, keep max_connections only as high as needed and rely on a connection pool (e.g., PgBouncer). The proposed 200 can be appropriate if most sessions are pooled/idle and the host has ample RAM and CPU. As a rule of thumb, target active queries ≈ 2–4× CPU cores; let the pool queue excess. Reserve a few admin slots via superuser_reserved_connections (e.g., 3–5). Validate memory: each backend adds several MB of always-resident memory plus potentially much more from work_mem per operation; at 200, budget low–hundreds of MB baseline plus workload-dependent spikes. Ensure OS limits (file descriptors, semaphores) and Postgres shared memory scale with this setting; check logs on restart for resource errors. If not using pooling, prefer substantially lower values to avoid context-switch and cache-thrash (often 50–100, workload and hardware dependent). Load-test with realistic concurrency and watch CPU run-queue, LWLock/lock wait stats, buffer hit ratio, and RSS/swap. Excessively large max_connections rarely improves throughput and can increase energy use via higher context switching and cache inefficiency; pooling preserves performance with fewer active backends.",
+        "risks": [
+          "Throughput collapse from CPU context switching and lock contention when many sessions run concurrently",
+          "Memory exhaustion or swap thrash due to per-backend memory and multiplied work_mem usage",
+          "Increased shared memory footprint (proc arrays, lock tables) raising overhead per snapshot/transaction",
+          "OS resource limits (semaphores, file descriptors) insufficient, causing startup failures or instability",
+          "Too low a value rejects client logins, causing availability incidents",
+          "Higher idle-backend footprint and wake-ups, wasting memory and energy without performance gain"
+        ],
+        "confidence": "low"
+      }
+    },
+    "wal_compression": {
+      "name": "wal_compression",
+      "category": "critical",
+      "plan_entry": {
+        "name": "wal_compression",
+        "proposed": "on",
+        "reason": "Reduces WAL volume; CPU is ample (12 vCPUs)"
+      },
+      "queries": [
+        "PostgreSQL WAL configuration checkpoint_timeout max_wal_size wal_compression documentation 16",
+        "PostgreSQL base backup and WAL archiving archive_mode archive_command documentation 16",
+        "wal-g PostgreSQL backup restore documentation S3",
+        "PostgreSQL wal_buffers auto-tuned documentation 16",
+        "Checkpoint tuning in PostgreSQL max_wal_size checkpoint_completion_target practical guide"
+      ],
+      "summary": {
+        "name": "wal_compression",
+        "category": "critical",
+        "summary": "Compresses full-page images in WAL records to reduce WAL volume, lowering write I/O, replication bandwidth, and archive size. Most beneficial on I/O or network-bound systems; costs additional CPU for (de)compression.",
+        "guidance": "- For high-performance systems with ample CPU and I/O or network pressure, set wal_compression=on. This can usually be reloaded (SIGHUP) without restart.\n- Benefit depends on full_page_writes (typically on) and checkpoint frequency; more frequent checkpoints generate more full-page images, increasing savings.\n- If your build supports faster algorithms (e.g., lz4), prefer them when available; otherwise \"on\" uses the default algorithm.\n- Monitor before/after: WAL generation (pg_stat_wal), replication lag and bandwidth (pg_stat_replication), archiver volume (pg_stat_archiver), I/O (iostat, pg_stat_io), and CPU utilization.\n- If archiving or network already uses heavy compression, consider the overall CPU budget; wal_compression reduces bytes earlier in the pipeline and often improves latency, but may make downstream compression gains smaller.\n- Reassess during recovery/load tests: ensure recovery time objectives are still met given added CPU for decompression on standbys/recovery.",
+        "risks": [
+          "Higher CPU utilization on primary (compression) and standby/recovery (decompression), which can hurt CPU-bound workloads.",
+          "Potentially slower crash recovery or standby apply rate if CPU is the bottleneck.",
+          "Diminishing returns and extra CPU if WAL is also heavily compressed during archiving or transport (double compression).",
+          "Limited benefit if full_page_writes is off or if workloads rarely trigger full-page images (e.g., very infrequent checkpoints).",
+          "If a faster algorithm (e.g., lz4) is unavailable, default compression may have a higher CPU cost for the same savings."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "checkpoint_timeout": {
+      "name": "checkpoint_timeout",
+      "category": "critical",
+      "plan_entry": {
+        "name": "checkpoint_timeout",
+        "proposed": "15min",
+        "reason": "Fewer checkpoints for better throughput"
+      },
+      "queries": [
+        "PostgreSQL WAL configuration checkpoint_timeout max_wal_size wal_compression documentation 16",
+        "Checkpoint tuning in PostgreSQL max_wal_size checkpoint_completion_target practical guide"
+      ],
+      "summary": {
+        "name": "checkpoint_timeout",
+        "category": "critical",
+        "summary": "Sets the maximum time between automatic WAL checkpoints. Longer intervals reduce checkpoint frequency and write amplification, improving throughput and potentially energy efficiency, but increase the amount of WAL to replay after a crash.",
+        "guidance": "High-performance profile: set checkpoint_timeout to about 15min to reduce checkpoint frequency. Ensure max_wal_size is large enough that time-based checkpoints (not size-based) dominate; size it above the WAL your system generates over the chosen interval with comfortable headroom. Pair with checkpoint_completion_target near 0.9–1.0 to smooth I/O and avoid spikes. Monitor pg_stat_bgwriter (checkpoints_timed vs checkpoints_req) and logs for checkpoint timing/duration; if you still see frequent requested checkpoints, raise max_wal_size or shorten the interval. If you observe latency spikes at checkpoint end, increase checkpoint_completion_target or moderately reduce the interval. Balance with recovery objectives: if rapid crash recovery is required, use a shorter timeout. Fewer, well-spread checkpoints reduce peak I/O and power draw; validate that replicas/archiving can handle the resulting larger WAL volume.",
+        "risks": [
+          "Longer crash recovery time due to more WAL needing replay",
+          "Higher WAL storage use; risk of filling pg_wal/archive if replicas lag or archiving stalls",
+          "Larger batches of dirty buffers at checkpoint can cause I/O bursts and latency if not smoothed with checkpoint_completion_target",
+          "If max_wal_size is too small, size-based checkpoints will still occur frequently, negating the intended benefits"
+        ],
+        "confidence": "low"
+      }
+    },
+    "max_wal_size": {
+      "name": "max_wal_size",
+      "category": "critical",
+      "plan_entry": {
+        "name": "max_wal_size",
+        "proposed": "16GB",
+        "reason": "Large WAL allows infrequent checkpoints (1TB disk available)"
+      },
+      "queries": [
+        "PostgreSQL 16 documentation resource consumption parameters shared_buffers effective_cache_size work_mem maintenance_work_mem",
+        "PostgreSQL WAL configuration checkpoint_timeout max_wal_size wal_compression documentation 16",
+        "PostgreSQL parallel query settings max_parallel_workers max_worker_processes documentation 16",
+        "PostgreSQL logging configuration logging_collector log_min_duration_statement log_checkpoints documentation 16",
+        "PostgreSQL base backup and WAL archiving archive_mode archive_command documentation 16",
+        "wal-g PostgreSQL backup restore documentation S3",
+        "Linux sysctl somaxconn tcp_max_syn_backlog keepalive documentation",
+        "PostgreSQL wal_buffers auto-tuned documentation 16",
+        "PostgreSQL max_files_per_process documentation 16",
+        "pgbouncer documentation configuration max_client_conn pooling",
+        "Checkpoint tuning in PostgreSQL max_wal_size checkpoint_completion_target practical guide",
+        "Sizing PostgreSQL connections max_connections work_mem practical guide"
+      ],
+      "summary": {
+        "name": "max_wal_size",
+        "category": "critical",
+        "summary": "Sets the approximate upper bound on the total size of WAL files retained in pg_wal between automatic checkpoints. Larger values reduce checkpoint frequency and write amplification, smoothing I/O and improving throughput; they also increase crash-recovery time and on-disk WAL footprint.",
+        "guidance": "For a high-performance profile with ample disk (1TB), 16GB is a sensible starting point to reduce checkpoint pressure. Pair it with a higher checkpoint_timeout and a checkpoint_completion_target around 0.9 to spread writes, and raise min_wal_size (e.g., 4–8GB) to avoid WAL churn. Monitor log_checkpoints and pg_stat_bgwriter to confirm checkpoints are infrequent and smooth. Size this to at least 2–3× peak WAL generated between checkpoints. Note this is not a hard cap: WAL can exceed it if archiving/replication is stalled or a checkpoint cannot complete, so ensure ample free space and alerts on pg_wal. In replication/archiving setups, verify downstream and archive capacity can absorb larger WAL bursts. Larger values can improve energy efficiency by reducing checkpoint-induced I/O spikes.",
+        "risks": [
+          "Longer crash recovery and restart times due to more WAL to replay",
+          "Greater on-disk WAL usage; risk of running out of disk if archiving or replication stalls",
+          "Potential for increased replica lag and longer failover/apply times after outages",
+          "Longer PITR restore/replay windows",
+          "Ineffective if not tuned with checkpoint_timeout, checkpoint_completion_target, and min_wal_size (can still see frequent checkpoints and I/O spikes)"
+        ],
+        "confidence": "low"
+      }
+    },
+    "min_wal_size": {
+      "name": "min_wal_size",
+      "category": "critical",
+      "plan_entry": {
+        "name": "min_wal_size",
+        "proposed": "4GB",
+        "reason": "Avoids WAL recycling churn after checkpoints"
+      },
+      "queries": [
+        "PostgreSQL 16 documentation resource consumption parameters shared_buffers effective_cache_size work_mem maintenance_work_mem",
+        "PostgreSQL WAL configuration checkpoint_timeout max_wal_size wal_compression documentation 16",
+        "PostgreSQL logging configuration logging_collector log_min_duration_statement log_checkpoints documentation 16",
+        "PostgreSQL base backup and WAL archiving archive_mode archive_command documentation 16",
+        "wal-g PostgreSQL backup restore documentation S3",
+        "PostgreSQL wal_buffers auto-tuned documentation 16",
+        "Checkpoint tuning in PostgreSQL max_wal_size checkpoint_completion_target practical guide"
+      ],
+      "summary": {
+        "name": "min_wal_size",
+        "category": "critical",
+        "summary": "Sets the minimum total size of WAL files kept in pg_wal. A higher value reduces WAL file creation/deletion after checkpoints, smoothing write latency and improving throughput at the cost of reserving more disk space.",
+        "guidance": "For a high-performance profile, 4GB is a solid starting point if storage headroom allows. Ensure max_wal_size is set comfortably higher than min_wal_size (e.g., 8–32GB) so the system does not trigger frequent early checkpoints; min_wal_size must always be less than max_wal_size. Size min_wal_size to at least the typical WAL generated between checkpoints (checkpoint_timeout × average WAL rate) to avoid post-checkpoint churn. Place pg_wal on fast, durable storage and verify sufficient free space to accommodate bursts well beyond the minimum. Monitor with log_checkpoints and pg_stat_wal (or pg_stat_bgwriter on older versions) to confirm fewer segment creations and reduced checkpoint pressure; adjust iteratively. This setting can improve energy efficiency by reducing repeated file allocation, fsyncs, and I/O churn after checkpoints, especially on systems with bursty write workloads.",
+        "risks": [
+          "Too low: frequent WAL segment creation/removal after checkpoints, causing latency spikes, extra I/O, and reduced throughput.",
+          "Too high: reserves more disk space in pg_wal and can contribute to out-of-space conditions during write bursts.",
+          "If min_wal_size is close to max_wal_size, the server may hit max_wal_size often and trigger frequent checkpoints, harming performance.",
+          "Misaligned with checkpoint settings (e.g., very short checkpoint_timeout) can still cause churn despite a higher min_wal_size."
+        ],
+        "confidence": "low"
+      }
+    },
+    "checkpoint_completion_target": {
+      "name": "checkpoint_completion_target",
+      "category": "critical",
+      "plan_entry": {
+        "name": "checkpoint_completion_target",
+        "proposed": 0.9,
+        "reason": "Spreads checkpoint I/O to reduce latency spikes"
+      },
+      "queries": [
+        "PostgreSQL WAL configuration checkpoint_timeout max_wal_size wal_compression documentation 16",
+        "PostgreSQL default_statistics_target documentation 16",
+        "Checkpoint tuning in PostgreSQL max_wal_size checkpoint_completion_target practical guide"
+      ],
+      "summary": {
+        "name": "checkpoint_completion_target",
+        "category": "critical",
+        "summary": "Controls how evenly checkpoint writes are spread over the checkpoint interval, expressed as a fraction (0.0–1.0) of the interval; higher values smooth I/O to reduce latency spikes. Default is commonly 0.5.",
+        "guidance": "For high-performance, latency-sensitive workloads on fast storage, set 0.8–0.95 (0.9 is a solid starting point) to smooth checkpoint I/O. Ensure checkpoints are driven by time, not WAL volume: increase max_wal_size and set an appropriate checkpoint_timeout so early (WAL-driven) checkpoints are rare; otherwise smoothing is ineffective. Enable log_checkpoints and review pg_stat_bgwriter to confirm checkpoints complete on schedule without overruns. If checkpoints overrun or you see frequent WAL-driven checkpoints, raise max_wal_size and/or slightly lower this target. On slower or highly contended storage, consider 0.6–0.8 to avoid sustained background pressure.",
+        "risks": [
+          "Too high (near 1.0) can cause checkpoints to overrun, forcing a burst of writes and backend stalls at the end of the interval.",
+          "Too low causes aggressive early writes, saturating I/O and increasing latency spikes.",
+          "Ineffective if checkpoints are frequently triggered by max_wal_size; may still see spikes despite a high target.",
+          "Sustained background write activity may increase average power usage on storage under continuous load."
+        ],
+        "confidence": "low"
+      }
+    }
+  }
+}

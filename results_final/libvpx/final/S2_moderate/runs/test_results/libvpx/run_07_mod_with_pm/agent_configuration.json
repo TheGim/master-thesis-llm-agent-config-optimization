@@ -1,0 +1,84 @@
+{
+  "meta": {
+    "run_id": "24e4955b-2d3e-4d84-9f08-cbb2fc6e4c59",
+    "timestamp": "2026-04-21T06:41:58.946666Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx (vpxenc) is a CLI encoder invoked on-demand; per rules, CLI tools use bare-metal for maximum performance and CPU feature utilization. Ubuntu 22.04 uses apt.",
+    "tool_type": "cli"
+  },
+  "parameters": [
+    {
+      "name": "threads",
+      "category": "critical",
+      "value": "12",
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "rt",
+      "category": "critical",
+      "value": "true",
+      "location": "command-line",
+      "format": "--rt"
+    },
+    {
+      "name": "tile-columns",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--tile-columns 1"
+    },
+    {
+      "name": "tile-rows",
+      "category": "recommended",
+      "value": 0,
+      "location": "command-line",
+      "format": "--tile-rows 1"
+    },
+    {
+      "name": "arnr-strength",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-strength 0"
+    },
+    {
+      "name": "arnr-maxframes",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-maxframes 0"
+    },
+    {
+      "name": "resize-allowed",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--resize-allowed 0"
+    },
+    {
+      "name": "end-usage",
+      "category": "recommended",
+      "value": "vbr",
+      "location": "command-line",
+      "format": "--end-usage vbr"
+    },
+    {
+      "name": "passes",
+      "category": "critical",
+      "value": "1",
+      "location": "command-line",
+      "format": "--passes 1"
+    }
+  ],
+  "config_files": [],
+  "steps": [],
+  "validation": {},
+  "rollback": {}
+}

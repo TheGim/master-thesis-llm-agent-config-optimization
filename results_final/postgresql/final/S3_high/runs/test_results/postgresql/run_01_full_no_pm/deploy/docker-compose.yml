@@ -1,0 +1,43 @@
+version: "3.8"
+
+services:
+  postgresql:
+    image: postgres:17
+    container_name: postgresql
+    restart: unless-stopped
+
+    # Apply kernel/network tuning inside the container
+    sysctls:
+      net.core.somaxconn: "4096"
+
+    # Pin container to CPUs 0-11 (matches systemd.CPUAffinity requirement)
+    # Raise file descriptor limits (LimitNOFILE)
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
+
+    environment:
+      # Required by the official image
+      POSTGRES_PASSWORD: "s3cur3P4ssw0rd!"
+      # Optional initdb args (kept simple and compatible)
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+
+    # Force PostgreSQL to use the provided configuration file
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      # Main PostgreSQL config (mounted read-only)
+      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro
+
+      # Data directory (PGDATA). Docker will create the host dir if missing.
+      - ./data:/var/lib/postgresql/data
+
+      # Place WAL on its own bind mount for performance/management
+      - ./pg_wal:/var/lib/postgresql/data/pg_wal
+
+      # File logging target configured in postgresql.conf
+      - ./logs:/var/log/postgresql

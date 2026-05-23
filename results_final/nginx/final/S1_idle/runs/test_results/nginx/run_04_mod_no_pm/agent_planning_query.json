@@ -1,0 +1,688 @@
+{
+  "meta": {
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "os": "ubuntu",
+    "version_hint": "22.04",
+    "timestamp": "2026-04-23T08:26:12.318487Z",
+    "source_run_id": "478545e3-0bbe-4d9c-b196-69eba87b352b"
+  },
+  "queries": [
+    {
+      "q": "site:nginx.org/en/docs/ worker_processes worker_connections epoll reuseport",
+      "tags": [
+        "nginx-docs",
+        "performance",
+        "events"
+      ],
+      "must_have": [
+        "nginx",
+        "worker_processes",
+        "worker_connections",
+        "epoll",
+        "reuseport"
+      ],
+      "nice_to_have": [
+        "worker_rlimit_nofile",
+        "events"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ sendfile tcp_nopush tcp_nodelay",
+      "tags": [
+        "nginx-docs",
+        "tcp",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "sendfile",
+        "tcp_nopush",
+        "tcp_nodelay"
+      ],
+      "nice_to_have": [
+        "directio",
+        "sendfile_max_chunk",
+        "aio"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ \"keepalive_timeout\" \"keepalive_requests\"",
+      "tags": [
+        "nginx-docs",
+        "http",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "keepalive_timeout",
+        "keepalive_requests"
+      ],
+      "nice_to_have": [
+        "keepalive",
+        "connection reuse"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ \"open_file_cache\" \"open_file_cache_valid\" \"open_file_cache_min_uses\"",
+      "tags": [
+        "nginx-docs",
+        "caching",
+        "filesystem"
+      ],
+      "must_have": [
+        "nginx",
+        "open_file_cache"
+      ],
+      "nice_to_have": [
+        "open_file_cache_valid",
+        "open_file_cache_min_uses",
+        "file descriptors"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/http/ngx_http_gzip_module.html gzip gzip_comp_level",
+      "tags": [
+        "nginx-docs",
+        "compression"
+      ],
+      "must_have": [
+        "nginx",
+        "gzip",
+        "gzip_comp_level"
+      ],
+      "nice_to_have": [
+        "gzip_types",
+        "gzip_min_length",
+        "gzip_buffers"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ http2 listen ssl",
+      "tags": [
+        "nginx-docs",
+        "tls",
+        "http2",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "http2",
+        "listen",
+        "ssl"
+      ],
+      "nice_to_have": [
+        "alpn",
+        "h2"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ ssl_session_cache ssl_session_tickets ssl_session_ticket_key",
+      "tags": [
+        "nginx-docs",
+        "tls",
+        "security",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "ssl_session_cache",
+        "ssl_session_tickets"
+      ],
+      "nice_to_have": [
+        "ssl_session_ticket_key",
+        "session resumption"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ resolver valid ipv6=off",
+      "tags": [
+        "nginx-docs",
+        "dns",
+        "containers"
+      ],
+      "must_have": [
+        "nginx",
+        "resolver"
+      ],
+      "nice_to_have": [
+        "valid",
+        "ipv6",
+        "timeout"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ aio threads directio",
+      "tags": [
+        "nginx-docs",
+        "filesystem",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "aio"
+      ],
+      "nice_to_have": [
+        "threads",
+        "directio",
+        "sendfile"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ proxy_buffering proxy_buffers proxy_busy_buffers_size",
+      "tags": [
+        "nginx-docs",
+        "reverse-proxy",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "proxy_buffering",
+        "proxy_buffers"
+      ],
+      "nice_to_have": [
+        "proxy_busy_buffers_size",
+        "proxy_buffer_size"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ server_names_hash_bucket_size server_names_hash_max_size",
+      "tags": [
+        "nginx-docs",
+        "http",
+        "tuning"
+      ],
+      "must_have": [
+        "nginx",
+        "server_names_hash_bucket_size"
+      ],
+      "nice_to_have": [
+        "server_names_hash_max_size"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ worker_cpu_affinity",
+      "tags": [
+        "nginx-docs",
+        "cpu",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "worker_cpu_affinity"
+      ],
+      "nice_to_have": [
+        "auto",
+        "bitmask",
+        "smp"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ reuseport listen",
+      "tags": [
+        "nginx-docs",
+        "network",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "reuseport",
+        "listen"
+      ],
+      "nice_to_have": [
+        "SO_REUSEPORT",
+        "accept_mutex"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ worker_rlimit_nofile worker_connections",
+      "tags": [
+        "nginx-docs",
+        "limits",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "worker_rlimit_nofile"
+      ],
+      "nice_to_have": [
+        "ulimit",
+        "open files",
+        "worker_connections"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/http/ngx_http_stub_status_module.html stub_status",
+      "tags": [
+        "nginx-docs",
+        "observability",
+        "metrics"
+      ],
+      "must_have": [
+        "nginx",
+        "stub_status"
+      ],
+      "nice_to_have": [
+        "active connections",
+        "accepts",
+        "handled",
+        "requests"
+      ]
+    },
+    {
+      "q": "site:github.com/nginxinc/nginx-prometheus-exporter /metrics Docker",
+      "tags": [
+        "observability",
+        "metrics",
+        "prometheus"
+      ],
+      "must_have": [
+        "nginx-prometheus-exporter"
+      ],
+      "nice_to_have": [
+        "Docker",
+        "prometheus",
+        "/metrics"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose cpuset-cpus ulimits sysctls mem_limit",
+      "tags": [
+        "docker",
+        "compose",
+        "resources",
+        "limits"
+      ],
+      "must_have": [
+        "Compose",
+        "cpuset-cpus",
+        "ulimits",
+        "sysctls"
+      ],
+      "nice_to_have": [
+        "mem_limit",
+        "deploy resources",
+        "compose file"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose sysctl allowed sysctls",
+      "tags": [
+        "docker",
+        "sysctl",
+        "compose"
+      ],
+      "must_have": [
+        "sysctl"
+      ],
+      "nice_to_have": [
+        "net.core.somaxconn",
+        "tcp_max_syn_backlog",
+        "compose"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com capabilities NET_BIND_SERVICE drop run as non-root",
+      "tags": [
+        "docker",
+        "security"
+      ],
+      "must_have": [
+        "capabilities"
+      ],
+      "nice_to_have": [
+        "NET_BIND_SERVICE",
+        "user",
+        "non-root"
+      ]
+    },
+    {
+      "q": "site:hub.docker.com/_/nginx stable mainline http2",
+      "tags": [
+        "docker",
+        "nginx",
+        "images"
+      ],
+      "must_have": [
+        "nginx"
+      ],
+      "nice_to_have": [
+        "mainline",
+        "stable",
+        "http2"
+      ]
+    },
+    {
+      "q": "site:man7.org SOMAXCONN tcp_max_syn_backlog netdev_max_backlog",
+      "tags": [
+        "linux",
+        "sysctl",
+        "kernel",
+        "performance"
+      ],
+      "must_have": [
+        "SOMAXCONN",
+        "tcp_max_syn_backlog"
+      ],
+      "nice_to_have": [
+        "netdev_max_backlog",
+        "listen backlog"
+      ]
+    },
+    {
+      "q": "site:man7.org tcp_rmem tcp_wmem rmem_max wmem_max",
+      "tags": [
+        "linux",
+        "sysctl",
+        "network",
+        "tuning"
+      ],
+      "must_have": [
+        "tcp_rmem",
+        "tcp_wmem"
+      ],
+      "nice_to_have": [
+        "rmem_max",
+        "wmem_max"
+      ]
+    },
+    {
+      "q": "site:learn.microsoft.com WSL2 sysctl networking limitations",
+      "tags": [
+        "wsl2",
+        "network",
+        "limitations"
+      ],
+      "must_have": [
+        "WSL2"
+      ],
+      "nice_to_have": [
+        "sysctl",
+        "networking",
+        "performance"
+      ]
+    },
+    {
+      "q": "site:learn.microsoft.com WSL2 file system performance /mnt DrvFs",
+      "tags": [
+        "wsl2",
+        "storage",
+        "performance"
+      ],
+      "must_have": [
+        "WSL2"
+      ],
+      "nice_to_have": [
+        "DrvFs",
+        "/mnt",
+        "performance"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com Docker Desktop WSL 2 port forwarding localhost",
+      "tags": [
+        "docker",
+        "wsl2",
+        "network"
+      ],
+      "must_have": [
+        "Docker Desktop",
+        "WSL 2"
+      ],
+      "nice_to_have": [
+        "port forwarding",
+        "localhost",
+        "firewall"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ HTTP/3 quic listen 443 udp",
+      "tags": [
+        "nginx-docs",
+        "http3",
+        "tls",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "HTTP/3",
+        "quic"
+      ],
+      "nice_to_have": [
+        "listen",
+        "udp",
+        "alpn h3"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose ports host:container publish",
+      "tags": [
+        "docker",
+        "compose",
+        "network"
+      ],
+      "must_have": [
+        "ports"
+      ],
+      "nice_to_have": [
+        "host:container",
+        "publish",
+        "Compose file"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com config logging driver json-file log-opts max-size max-file",
+      "tags": [
+        "docker",
+        "logging"
+      ],
+      "must_have": [
+        "logging driver",
+        "json-file"
+      ],
+      "nice_to_have": [
+        "log-opts",
+        "max-size",
+        "max-file"
+      ]
+    },
+    {
+      "q": "site:developer.mozilla.org Server Side TLS session tickets nginx",
+      "tags": [
+        "tls",
+        "security",
+        "best-practices"
+      ],
+      "must_have": [
+        "TLS",
+        "session tickets"
+      ],
+      "nice_to_have": [
+        "nginx",
+        "rotation",
+        "security"
+      ]
+    },
+    {
+      "q": "site:github.com nghttp2 h2load usage",
+      "tags": [
+        "testing",
+        "http2",
+        "benchmark"
+      ],
+      "must_have": [
+        "h2load",
+        "nghttp2"
+      ],
+      "nice_to_have": [
+        "HTTP/2",
+        "examples",
+        "benchmark"
+      ]
+    },
+    {
+      "q": "site:github.com/wg/wrk wrk HTTP benchmarking",
+      "tags": [
+        "testing",
+        "benchmark"
+      ],
+      "must_have": [
+        "wrk"
+      ],
+      "nice_to_have": [
+        "HTTP benchmark",
+        "examples"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ accept_mutex multi_accept events",
+      "tags": [
+        "nginx-docs",
+        "events",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "accept_mutex",
+        "events"
+      ],
+      "nice_to_have": [
+        "multi_accept",
+        "thundering herd"
+      ]
+    },
+    {
+      "q": "site:docs.kernel.org networking sysctl tcp_max_syn_backlog netdev_max_backlog somaxconn",
+      "tags": [
+        "linux",
+        "kernel",
+        "sysctl"
+      ],
+      "must_have": [
+        "tcp_max_syn_backlog",
+        "netdev_max_backlog"
+      ],
+      "nice_to_have": [
+        "somaxconn",
+        "kernel parameters"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose cpuset-cpus example",
+      "tags": [
+        "docker",
+        "cpu",
+        "compose"
+      ],
+      "must_have": [
+        "cpuset-cpus"
+      ],
+      "nice_to_have": [
+        "Compose",
+        "example"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ listen backlog",
+      "tags": [
+        "nginx-docs",
+        "network",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "listen",
+        "backlog"
+      ],
+      "nice_to_have": [
+        "queue",
+        "SOMAXCONN"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ access_log error_log log_format",
+      "tags": [
+        "nginx-docs",
+        "logging",
+        "observability"
+      ],
+      "must_have": [
+        "nginx",
+        "access_log",
+        "error_log"
+      ],
+      "nice_to_have": [
+        "log_format",
+        "buffer"
+      ]
+    },
+    {
+      "q": "site:github.com/docker-library/docs nginx image non-root",
+      "tags": [
+        "docker",
+        "nginx",
+        "images",
+        "security"
+      ],
+      "must_have": [
+        "nginx"
+      ],
+      "nice_to_have": [
+        "non-root",
+        "ports",
+        "examples"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose read-only root filesystem tmpfs",
+      "tags": [
+        "docker",
+        "security",
+        "filesystem"
+      ],
+      "must_have": [
+        "read-only"
+      ],
+      "nice_to_have": [
+        "tmpfs",
+        "Compose",
+        "security"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com networking dns 127.0.0.11 embedded DNS",
+      "tags": [
+        "docker",
+        "dns",
+        "network"
+      ],
+      "must_have": [
+        "127.0.0.11",
+        "DNS"
+      ],
+      "nice_to_have": [
+        "container",
+        "resolver",
+        "embedded"
+      ]
+    },
+    {
+      "q": "site:nginx.org/en/docs/ proxy_cache_path keys_zone max_size inactive levels",
+      "tags": [
+        "nginx-docs",
+        "caching",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "proxy_cache_path",
+        "keys_zone"
+      ],
+      "nice_to_have": [
+        "max_size",
+        "inactive",
+        "levels"
+      ]
+    }
+  ]
+}

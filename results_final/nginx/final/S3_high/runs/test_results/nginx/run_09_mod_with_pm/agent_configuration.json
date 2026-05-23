@@ -1,0 +1,123 @@
+{
+  "meta": {
+    "run_id": "53cd13b5-4378-4ccd-b049-faaa2e1f17d6",
+    "timestamp": "2026-04-24T04:11:27.808262Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "nginx is a long-running web service and Docker is available; docker-compose offers isolated, reproducible, high-performance deployment while avoiding system package conflicts.",
+    "tool_type": "service"
+  },
+  "parameters": [
+    {
+      "name": "worker_processes",
+      "category": "critical",
+      "value": 12,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_processes 12;"
+    },
+    {
+      "name": "worker_rlimit_nofile",
+      "category": "critical",
+      "value": 262144,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_rlimit_nofile 262144;"
+    },
+    {
+      "name": "worker_connections",
+      "category": "critical",
+      "value": 8192,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_connections 8192;"
+    },
+    {
+      "name": "keepalive",
+      "category": "critical",
+      "value": "enabled (timeout=30s; requests=1000; time=1h)",
+      "location": "/etc/nginx/conf.d/keepalive.conf",
+      "format": "keepalive_timeout 30s;\nkeepalive_requests 1000;\nkeepalive_time 1h;"
+    },
+    {
+      "name": "tls",
+      "category": "recommended",
+      "value": "protocols TLSv1.3+TLSv1.2; AEAD ciphers; HTTP/2 on; session cache 50m; tickets off; X25519/P-256; resolvers set",
+      "location": "/etc/nginx/conf.d/ssl_params.conf",
+      "format": "http2 on;\nssl_protocols TLSv1.3 TLSv1.2;\nssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305';\nssl_prefer_server_ciphers off;\nssl_session_cache shared:SSL:50m;\nssl_session_timeout 1d;\nssl_session_tickets off;\nssl_ecdh_curve X25519:P-256;\nresolver 1.1.1.1 1.0.0.1 valid=300s ipv6=off;\nresolver_timeout 5s;"
+    },
+    {
+      "name": "tls",
+      "category": "recommended",
+      "value": "HTTPS listener on 8443 with OCSP stapling; includes external cert snippet",
+      "location": "/etc/nginx/conf.d/https_8443.conf",
+      "format": "server {\n    listen 8443 ssl;\n    server_name _;\n\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n\n    include /etc/nginx/snippets/certs.conf;\n}"
+    },
+    {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "value": "Serve ECDSA (P-256) with RSA fallback",
+      "location": "/etc/nginx/snippets/certs.conf",
+      "format": "ssl_certificate /etc/nginx/ssl/site-ecdsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-ecdsa.key;\nssl_certificate /etc/nginx/ssl/site-rsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-rsa.key;"
+    }
+  ],
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\nservices:\n  nginx:\n    image: nginx:alpine\n    container_name: nginx\n    restart: unless-stopped\n    ports:\n      - \"80:80\"\n      - \"8443:8443\"\n    environment:\n      # Silence verbose entrypoint logs from the official image\n      NGINX_ENTRYPOINT_QUIET_LOGS: \"1\"\n    volumes:\n      # Core configuration\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n      # Additional http-level tunings and server definitions\n      - ./conf.d/keepalive.conf:/etc/nginx/conf.d/keepalive.conf:ro\n      - ./conf.d/ssl_params.conf:/etc/nginx/conf.d/ssl_params.conf:ro\n      - ./conf.d/https_8443.conf:/etc/nginx/conf.d/https_8443.conf:ro\n      # Certificate snippet (referenced by the HTTPS server)\n      - ./snippets/certs.conf:/etc/nginx/snippets/certs.conf:ro\n      # Startup hook to generate self-signed ECDSA+RSA certs (no external deps)\n      - ./entrypoint/10-generate-certs.sh:/docker-entrypoint.d/10-generate-certs.sh:ro\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/nginx.conf",
+      "content": "user  nginx;\nworker_processes  12;  # Critical: auto-scale workers\n\n# Critical: pin workers to CPU cores for cache locality\nworker_cpu_affinity 000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000;\n\n# Critical: raise file descriptor limits inside worker\nworker_rlimit_nofile 262144;\n\n# Recommended: write errors under /var/log/nginx with warn level\nerror_log  /var/log/nginx/error.log warn;\npid        /run/nginx.pid;\n\n\nevents {\n    # Critical: scalable event method and high concurrency\n    use epoll;\n    worker_connections 8192;\n    multi_accept on;\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    # Default log format retained (required by base image structure)\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n\n    # Recommended: buffered access log to reduce IO\n    access_log  off;\n\n    # Critical/Recommended performance knobs\n    sendfile on;                # Critical\n    tcp_nopush on;              # Recommended\n    tcp_nodelay on;             # Recommended\n    keepalive_timeout 20s;      # Critical\n    keepalive_requests 10000;   # Recommended\n    aio off;                # Critical\n\n    # Open file cache tuning (Recommended)\n    open_file_cache max=200000 inactive=60s;\n    open_file_cache_valid 30s;\n    open_file_cache_min_uses 2;\n    open_file_cache_errors on;\n\n    # Gzip tuning (Recommended)\n    gzip on;\n    gzip_comp_level 4;\n    gzip_min_length 1k;\n    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript;\n\n    # Buffering and limits (Recommended)\n    client_body_buffer_size 128k;\n    large_client_header_buffers 8 16k;\n    client_max_body_size 64m;\n    reset_timedout_connection on;\n\n    # SSL and HTTP/2 tuning (Recommended)\n    ssl_session_cache shared:SSL:64m;\n    ssl_session_timeout 10m;\n    ssl_prefer_server_ciphers off;\n    ssl_buffer_size 4k;\n    http2_max_concurrent_streams 128;\n\n    # Proxy cache path (Recommended)\n    proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=CACHE:256m max_size=1024m inactive=10m use_temp_path=off;\n    proxy_cache_lock on;\n    proxy_http_version 1.1;\n\n    # Keep default include to load our conf.d files\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/conf.d/keepalive.conf",
+      "content": "# Keepalive tuning (critical)\n# - keepalive_timeout: idle timeout for persistent connections\n# - keepalive_requests: max requests per connection before closing\n# - keepalive_time: absolute cap on connection lifetime\nkeepalive_timeout 30s;\nkeepalive_requests 1000;\nkeepalive_time 1h;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/conf.d/ssl_params.conf",
+      "content": "# TLS parameters (recommended)\n# Protocols and ciphers: TLSv1.3 + TLSv1.2 with AEAD ciphers only\nssl_protocols TLSv1.3 TLSv1.2;\nssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305';\nssl_prefer_server_ciphers off;\n\n# Sessions: cache for resumption, long timeout, disable tickets to avoid key reuse risks\nssl_session_cache shared:SSL:50m;\nssl_session_timeout 1d;\nssl_session_tickets off;\n\n# Elliptic curves preference (key exchange)\nssl_ecdh_curve X25519:P-256;\n\n# Reliable DNS for OCSP/resolvers; keep IPv6 off to avoid misconfigured stacks\nresolver 1.1.1.1 1.0.0.1 valid=300s ipv6=off;\nresolver_timeout 5s;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/conf.d/https_8443.conf",
+      "content": "# HTTPS listener on 8443 with OCSP stapling and HTTP/2 (recommended)\nserver {\n    # Enable TLS and HTTP/2 on 8443\n    listen 8443 ssl http2;\n    server_name _;\n\n    # Serve static content directly for benchmarks and simple checks\n    root /usr/share/nginx/html;\n    index index.html index.htm;\n\n    # OCSP stapling (relies on system CA store present in the image)\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n\n    # Load ECDSA primary cert with RSA fallback\n    include /etc/nginx/snippets/certs.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/snippets/certs.conf",
+      "content": "# Certificate bundle: ECDSA (P-256) primary with RSA fallback\nssl_certificate /etc/nginx/ssl/site-ecdsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-ecdsa.key;\nssl_certificate /etc/nginx/ssl/site-rsa-fullchain.pem;\nssl_certificate_key /etc/nginx/ssl/site-rsa.key;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_09_mod_with_pm/deploy/entrypoint/10-generate-certs.sh",
+      "content": "#!/bin/sh\nset -eu\n\nSSL_DIR=\"/etc/nginx/ssl\"\nmkdir -p \"$SSL_DIR\"\n\n# Ensure openssl CLI is available (install if missing)\nif ! command -v openssl >/dev/null 2>&1; then\n  if command -v apk >/dev/null 2>&1; then\n    apk add --no-cache openssl\n  elif command -v apt-get >/dev/null 2>&1; then\n    apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*\n  elif command -v microdnf >/dev/null 2>&1; then\n    microdnf install -y openssl && microdnf clean all\n  else\n    echo \"Error: openssl CLI not available and no package manager found.\" >&2\n    exit 1\n  fi\nfi\n\n# Generate ECDSA (P-256) key + self-signed certificate if not present\nif [ ! -s \"$SSL_DIR/site-ecdsa.key\" ] || [ ! -s \"$SSL_DIR/site-ecdsa-fullchain.pem\" ]; then\n  echo \"[nginx] Generating ECDSA (P-256) self-signed certificate for localhost...\"\n  openssl ecparam -genkey -name prime256v1 -noout -out \"$SSL_DIR/site-ecdsa.key\"\n  openssl req -new -x509 -sha256 \\\n    -key \"$SSL_DIR/site-ecdsa.key\" \\\n    -out \"$SSL_DIR/site-ecdsa-fullchain.pem\" \\\n    -days 3650 \\\n    -subj \"/CN=localhost\"\n  chmod 600 \"$SSL_DIR/site-ecdsa.key\"\nfi\n\n# Generate RSA (2048) key + self-signed certificate if not present\nif [ ! -s \"$SSL_DIR/site-rsa.key\" ] || [ ! -s \"$SSL_DIR/site-rsa-fullchain.pem\" ]; then\n  echo \"[nginx] Generating RSA (2048) self-signed certificate for localhost...\"\n  openssl genrsa -out \"$SSL_DIR/site-rsa.key\" 2048\n  openssl req -new -x509 -sha256 \\\n    -key \"$SSL_DIR/site-rsa.key\" \\\n    -out \"$SSL_DIR/site-rsa-fullchain.pem\" \\\n    -days 3650 \\\n    -subj \"/CN=localhost\"\n  chmod 600 \"$SSL_DIR/site-rsa.key\"\nfi\n\nexit 0\n",
+      "mode": "0755",
+      "owner": "root:root",
+      "backup": true
+    }
+  ],
+  "steps": [],
+  "validation": {},
+  "rollback": {},
+  "_validation_errors": [
+    "nginx validation is missing a required HTTP 200 health check for the benchmark endpoint."
+  ]
+}

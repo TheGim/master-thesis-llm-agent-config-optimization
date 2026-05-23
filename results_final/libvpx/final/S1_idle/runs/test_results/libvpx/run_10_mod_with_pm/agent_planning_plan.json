@@ -1,0 +1,159 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T00:49:33.289614Z",
+    "source_run_id": "6dcee95f-7785-4bca-8fbf-47eec2963d12"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx is a codec library with on-demand CLI tools (vpxenc/vpxdec), not a long-running service; bare-metal gives best performance and CPU feature access.",
+    "prerequisites": [
+      "libvpx-tools",
+      "libvpx-dev",
+      "build-essential",
+      "nasm",
+      "pkg-config"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable the slowest quality mode to favor maximum encoding speed."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "threads",
+        "proposed": 12,
+        "reason": "Use all available CPU threads (12) to maximize parallelism."
+      },
+      {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable column tiling to increase parallelism across cores."
+      },
+      {
+        "name": "rowTiling",
+        "proposed": 1,
+        "reason": "Enable row-based multi-threading to speed up encode stages."
+      },
+      {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Minimize/disable ARNR filtering to reduce compute cost."
+      },
+      {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Avoid multi-frame ARNR to prioritize speed."
+      },
+      {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Disable dynamic resize to avoid added processing overhead."
+      },
+      {
+        "name": "constantBitrate",
+        "proposed": 0,
+        "reason": "Prefer VBR for lower rate-control overhead and higher throughput."
+      },
+      {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "Use single-pass encoding for faster performance."
+      },
+      {
+        "name": "autoAltRef",
+        "proposed": 0,
+        "reason": "Disable alt-ref frames to reduce latency and computation."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "vpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.log",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": null
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Target codec (VP9 vs VP8) and content characteristics (resolution, fps, bit depth).",
+    "Exact mapping of provided parameters to vpxenc options (e.g., columnTiling requires power-of-two tile-columns; bestQuality mapping to --cpu-used/--good/--best).",
+    "Acceptable quality/bitrate trade-offs when disabling alt-ref/ARNR and using single-pass VBR.",
+    "Latency requirements (e.g., need for lag-in-frames=0 for zero-latency).",
+    "Whether WSL2 is acceptable for 'bare-metal' goals or if true bare-metal Linux is required.",
+    "Throughput target (fps) and quality metrics (PSNR/SSIM/VMAF) needed for validation.",
+    "Input/output storage paths (WSL ext4 vs /mnt/ Windows NTFS) and I/O bandwidth expectations.",
+    "Tolerance for non-determinism across runs (threading and VBR variability).",
+    "Whether building libvpx from source is permitted for maximum performance.",
+    "CPU pinning/affinity policy and whether to favor 6 physical cores vs 12 with SMT.",
+    "Need for constant bitrate (CBR) or strict caps vs flexible VBR.",
+    "Planned use of Docker later (which would introduce cgroup limits) vs host execution.",
+    "Security posture regarding Windows-exposed listeners on ports 80/443/8080 under WSL2.",
+    "Acceptance of potential thermal throttling or frequency variability under Windows host control."
+  ],
+  "risks": [
+    "Environment is WSL2 (Hyper-V VM), not true bare metal; potential overhead, scheduler jitter, and limited CPU/power tuning versus native Linux.",
+    "WSL2 cannot control Linux CPU governor; Windows host power plan and core parking may cause inconsistent performance.",
+    "libvpx7 package is installed but shared object not detected by the checker (installed.binary=false); possible path/symlink mismatch or missing -dev package for unversioned .so.",
+    "vpxenc/vpxdec likely not installed yet (libvpx-tools missing), blocking CLI usage.",
+    "Using all 12 threads (includes SMT) may not scale linearly and can degrade efficiency due to SMT contention and memory bandwidth limits.",
+    "Tile configuration ambiguity: 'columnTiling=1' is insufficient; VP9 expects tile-columns as log2 value (e.g., 3 => 8 columns). Misconfiguration can underutilize cores.",
+    "Disabling alt-ref/ARNR and using single-pass VBR can significantly reduce compression efficiency and visual quality, potentially inflating bitrate.",
+    "Row-based multi-threading (row-mt) requires a sufficiently recent libvpx; distro build differences could limit performance features.",
+    "I/O to Windows-mounted paths (/mnt/...) is slow under WSL2 and can bottleneck encode throughput.",
+    "Background Node processes consuming CPU can interfere with sustained encoder performance.",
+    "Open listeners on 80/443/8080 (likely Windows portproxy) may represent unexpected exposure or noise; unclear ownership in WSL view.",
+    "Thermal throttling on the Windows host can reduce sustained throughput in long encodes.",
+    "Two-pass disabled—rate control may be unstable for tight bitrate targets, risking constraint violations.",
+    "AVX2/BMI2 paths depend on runtime CPU detection; under hypervisor flag, rare edge cases could disable some fast code paths."
+  ],
+  "next_steps": [
+    "Install prerequisites: sudo apt-get update && sudo apt-get install -y libvpx-tools libvpx-dev build-essential nasm pkg-config",
+    "Verify binaries and library paths: which vpxenc && vpxenc --version && ldconfig -p | grep libvpx",
+    "Confirm VP9 row-mt and tile options exist: vpxenc --help | grep -E 'row-mt|tile-columns'",
+    "Keep data on WSL ext4 (e.g., /home) and avoid /mnt/<drive> to prevent I/O bottlenecks.",
+    "Set Windows to High performance power plan and disable core parking where possible to stabilize CPU frequency.",
+    "Establish a baseline: run a short VP9 encode with high-speed settings and measure fps/CPU (e.g., --cpu-used=8 --threads=12 --row-mt=1 --tile-columns=3 --auto-alt-ref=0 --arnr-strength=0 --arnr-maxframes=0 --end-usage=vbr).",
+    "Experiment with threads=6 vs 12 (SMT off vs on) and tile-columns=2..4 to find the best throughput on this CPU.",
+    "If zero-latency is needed, include --lag-in-frames=0 and validate impact on quality/speed.",
+    "Assess quality impact (PSNR/SSIM/VMAF) with alt-ref/ARNR disabled; re-enable auto-alt-ref with low lag if quality is unacceptable.",
+    "Close or nice background CPU consumers (Node processes) during benchmarking/production runs.",
+    "Decide if source build is warranted; if yes, compile libvpx with -O3 -march=native and verify AVX2 paths are used.",
+    "Clarify bitrate/quality targets and whether CBR or 2-pass is required; adjust rate control accordingly.",
+    "Consider CPU affinity pinning (taskset) to physical cores if SMT hurts performance.",
+    "Confirm whether WSL2 suffices or plan migration to true bare-metal Linux for peak and more consistent performance.",
+    "Identify Windows-owned listeners on 80/443/8080 and ensure they are intended or firewall them if unnecessary."
+  ]
+}

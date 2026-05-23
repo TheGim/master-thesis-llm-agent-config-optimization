@@ -1,0 +1,157 @@
+{
+  "meta": {
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-19T02:59:05.907003Z",
+    "source_run_id": "b35652b6-993a-4fa8-8843-e769ef885cbb"
+  },
+  "deployment": {
+    "tool_type": "service",
+    "mode": "docker-compose",
+    "rationale": "PostgreSQL is a long-running database service; Docker is available on this host. Using docker-compose provides isolation, avoids apt conflicts, and enables reproducible high-performance setups.",
+    "prerequisites": [
+      "docker.io (or docker-ce)",
+      "docker-compose-plugin (Compose v2)"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "workers": 16,
+      "affinity": "0-11"
+    },
+    "memory": {
+      "cache_mb": 4096,
+      "limits": "12g"
+    },
+    "network": {
+      "ports": [
+        5432
+      ],
+      "backlog": 4096,
+      "keepalive": 120
+    },
+    "storage": {
+      "fs": "xfs",
+      "mount_opts": [
+        "noatime",
+        "nodiratime",
+        "inode64"
+      ],
+      "logs_path": "/var/lib/postgresql/data/log"
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "fsync",
+        "proposed": 0,
+        "reason": "High-performance profile: remove WAL flush latency for maximum throughput; acceptable only if crash/power-loss data loss is tolerable on this WSL2/hyperv host."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "synchronousCommit",
+        "proposed": 0,
+        "reason": "Cuts commit round trips and improves latency/throughput; recent commits may be lost on crash."
+      },
+      {
+        "name": "fullPageWrites",
+        "proposed": 0,
+        "reason": "Reduces WAL volume/write amplification on XFS for higher write throughput; increases risk after crash."
+      },
+      {
+        "name": "trackActivities",
+        "proposed": 0,
+        "reason": "Removes per-session/activity bookkeeping overhead to favor raw throughput on a 12-vCPU system."
+      },
+      {
+        "name": "trackCounts",
+        "proposed": 0,
+        "reason": "Eliminates stats counter overhead to maximize performance; ensure alternative vacuum/stats management if disabled."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "postgres",
+    "caps": [],
+    "tls": {
+      "enable": true,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/lib/postgresql/data/log/postgresql-%Y-%m-%d_%H%M%S.csv",
+      "error_log": "/var/lib/postgresql/data/log/postgresql-%Y-%m-%d_%H%M%S.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": true,
+      "endpoint": "http://127.0.0.1:9187/metrics"
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Explicit durability/RPO-RTO requirements and acceptance of data loss/corruption with fsync=off, synchronous_commit=off, full_page_writes=off",
+    "PostgreSQL major version and required extensions (e.g., pg_stat_statements) and whether disabling track_* is acceptable",
+    "Workload profile (OLTP vs analytics), expected concurrency/max_connections, and latency SLOs",
+    "Exact PGDATA location (must avoid Windows mounts like /mnt/c) and required capacity",
+    "Whether XFS is required/available under this WSL2 kernel and if /dev/sdf is usable/persistent for an XFS mount with desired options",
+    "Autovacuum strategy if track_counts=off; alternative bloat/XID-wraparound management",
+    "Replication/HA needs and allowable sync level under performance profile",
+    "Backup strategy (base backups, WAL archiving) and tested restore objectives",
+    "Docker Desktop/WSL2 memory cap configuration to guarantee >=12G available to containers",
+    "Exposure scope for port 5432 (localhost vs LAN) and firewall/pg_hba/SSL policy",
+    "Ability to set/persist kernel sysctls (somaxconn, tcp backlog) inside WSL2 and across reboots",
+    "THP/huge pages status on this kernel and tunability",
+    "Desired log retention/rotation limits and external log management",
+    "Whether to disable docker userland-proxy and confirm backlog effectiveness through NAT",
+    "Persistence and safety of using /dev/sdf within WSL2 across upgrades/restarts"
+  ],
+  "risks": [
+    "Severe data loss/corruption on crash/power-loss with fsync=off, full_page_writes=off, synchronous_commit=off; WSL2 termination increases likelihood",
+    "WSL2 storage semantics and potential lack of durable write barriers may invalidate ACID assumptions",
+    "Accidental placement of PGDATA on /mnt/* (Windows filesystem) causing drastic I/O slowdown and instability",
+    "XFS or specified mount options may be unavailable/ineffective under WSL2, invalidating storage tuning",
+    "track_counts=off effectively disables autovacuum (except anti-wraparound) leading to bloat and potential XID wraparound outage",
+    "track_activities=off and disabled stats hinder troubleshooting and can degrade planner quality",
+    "Workers=16 exceeds available 12 vCPUs, risking oversubscription and context-switch overhead",
+    "No default cgroup limits; PostgreSQL may pressure host memory and incur OOM kills or thrashing without compose limits",
+    "Overlayfs/WSL2 I/O path adds write amplification and latency; assumptions about fsync/backlog gains may not hold",
+    "Backlog 4096 may be capped by net.core.somaxconn/tcp_max_syn_backlog; connection spikes could be dropped",
+    "Insufficient file descriptor limits (nofile) may cap connections and cause runtime errors under load",
+    "Logs inside PGDATA without rotation can fill the volume and halt the database",
+    "Unverified /dev/sdf persistence; formatting could be lost or device may not be stable under WSL2 lifecycle",
+    "Security exposure if 0.0.0.0:5432 published without strict pg_hba/auth; Windows firewall/NAT behavior may be surprising",
+    "Backups/PITR untested; recovery may be unreliable after crashes with full_page_writes=off",
+    "CPU affinity in containers may not map as expected under WSL2, reducing benefits of cpuset pinning"
+  ],
+  "next_steps": [
+    "Confirm durability posture; if any integrity is required, set fsync=on, full_page_writes=on, and synchronous_commit=on|local",
+    "Select PostgreSQL version (prefer 16) and extension set; reconsider disabling track_counts/track_activities unless a proven alternative exists",
+    "Place PGDATA on WSL2 Linux filesystem (e.g., /var/lib/docker/volumes or a bind mount under /var/lib/postgresql), never on /mnt/*",
+    "Evaluate storage: test mkfs.xfs and mount /dev/sdf with noatime,nodiratime,inode64; if unsupported, use ext4 with noatime,nodiratime and document",
+    "Author docker-compose.yml with: image=postgres:16, cpuset=0-11, mem_limit=12g, ulimits nofile=1048576, sysctls net.core.somaxconn=4096 and net.ipv4.tcp_max_syn_backlog=4096, healthcheck, restart unless-stopped",
+    "Size PostgreSQL: shared_buffers=4GB, effective_cache_size=8–10GB, wal_buffers≈64MB, checkpoint_timeout=15–30m, max_wal_size≥8–16GB, tune work_mem vs max_connections to stay within 12GB",
+    "Set tcp_keepalives_idle=120, tcp_keepalives_interval=30, tcp_keepalives_count=4 in postgresql.conf",
+    "Enable logging_collector with size/time-based rotation and/or external logrotate; keep logs from filling PGDATA",
+    "Configure .wslconfig/Docker Desktop to allocate ≥14GB RAM and adequate swap to WSL2 engine; restart WSL to apply",
+    "Increase fs.file-max on host and verify container nofile ulimit; confirm somaxconn/tcp backlog values inside container",
+    "Lock down access: pg_hba.conf least-privilege, scram-sha-256 auth, restrict published ports, set Windows firewall rules; enable TLS if required",
+    "Define and test backups: automate base backups and WAL archiving to external storage; perform restore and crash-recovery drills",
+    "Run pgbench/representative benchmarks to validate throughput/latency with and without risky settings; adjust knobs based on measurements",
+    "Validate autovacuum behavior; if track_counts remains off, implement manual vacuum/maintenance schedule; else keep it on and tune autovacuum",
+    "Decide on replication/HA approach (likely async if performance-focused) and test failover procedures",
+    "Optionally disable docker userland-proxy and verify backlog handling through NAT",
+    "Monitor: deploy container and PostgreSQL metrics; if stats are disabled, add external monitoring; set alerts for disk free, OOM, connection spikes"
+  ]
+}

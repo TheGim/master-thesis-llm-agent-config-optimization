@@ -1,0 +1,569 @@
+{
+  "meta": {
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "os": "ubuntu",
+    "version_hint": "22.04",
+    "timestamp": "2026-04-19T09:23:06.314049Z",
+    "source_run_id": "d29d7e7f-a348-4b2a-b8c4-9862520fa051"
+  },
+  "queries": [
+    {
+      "q": "site:postgresql.org/docs/16 runtime configuration resource consumption shared_buffers work_mem effective_cache_size",
+      "tags": [
+        "postgresql",
+        "tuning",
+        "config",
+        "performance"
+      ],
+      "must_have": [
+        "shared_buffers",
+        "work_mem",
+        "effective_cache_size"
+      ],
+      "nice_to_have": [
+        "maintenance_work_mem",
+        "max_connections",
+        "PostgreSQL 16"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 WAL settings checkpoint wal_buffers max_wal_size min_wal_size checkpoint_timeout",
+      "tags": [
+        "postgresql",
+        "wal",
+        "tuning",
+        "performance"
+      ],
+      "must_have": [
+        "wal_buffers",
+        "max_wal_size",
+        "min_wal_size",
+        "checkpoint_timeout"
+      ],
+      "nice_to_have": [
+        "checkpoint_completion_target",
+        "wal_compression"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 checkpoint and background writer settings bgwriter_lru_maxpages bgwriter_lru_multiplier checkpoint_completion_target",
+      "tags": [
+        "postgresql",
+        "checkpoint",
+        "bgwriter",
+        "tuning"
+      ],
+      "must_have": [
+        "checkpoint_completion_target",
+        "bgwriter_lru_maxpages",
+        "bgwriter_lru_multiplier"
+      ],
+      "nice_to_have": [
+        "background writer",
+        "checkpointer"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 parallel query configuration max_parallel_workers max_parallel_workers_per_gather max_worker_processes",
+      "tags": [
+        "postgresql",
+        "parallelism",
+        "tuning",
+        "performance"
+      ],
+      "must_have": [
+        "max_parallel_workers",
+        "max_parallel_workers_per_gather",
+        "max_worker_processes"
+      ],
+      "nice_to_have": [
+        "parallel query",
+        "PostgreSQL 16"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 autovacuum configuration autovacuum_max_workers autovacuum_work_mem autovacuum_vacuum_cost_limit autovacuum_naptime",
+      "tags": [
+        "postgresql",
+        "autovacuum",
+        "maintenance",
+        "tuning"
+      ],
+      "must_have": [
+        "autovacuum_max_workers",
+        "autovacuum_work_mem",
+        "autovacuum_vacuum_cost_limit",
+        "autovacuum_naptime"
+      ],
+      "nice_to_have": [
+        "VACUUM",
+        "ANALYZE"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 planner cost constants random_page_cost seq_page_cost default_statistics_target",
+      "tags": [
+        "postgresql",
+        "planner",
+        "tuning",
+        "performance"
+      ],
+      "must_have": [
+        "random_page_cost",
+        "seq_page_cost",
+        "default_statistics_target"
+      ],
+      "nice_to_have": [
+        "cost constants",
+        "planner hints"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 JIT just-in-time compilation settings",
+      "tags": [
+        "postgresql",
+        "jit",
+        "performance",
+        "tuning"
+      ],
+      "must_have": [
+        "jit"
+      ],
+      "nice_to_have": [
+        "LLVM",
+        "just-in-time"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 effective_io_concurrency SSD ext4 guidance",
+      "tags": [
+        "postgresql",
+        "io",
+        "tuning",
+        "performance"
+      ],
+      "must_have": [
+        "effective_io_concurrency"
+      ],
+      "nice_to_have": [
+        "SSD",
+        "ext4"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 SSL server setup configuration",
+      "tags": [
+        "postgresql",
+        "security",
+        "ssl",
+        "tls"
+      ],
+      "must_have": [
+        "ssl",
+        "ssl_cert_file",
+        "ssl_key_file"
+      ],
+      "nice_to_have": [
+        "tls",
+        "certificate"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 client authentication pg_hba.conf scram-sha-256",
+      "tags": [
+        "postgresql",
+        "security",
+        "authentication"
+      ],
+      "must_have": [
+        "pg_hba.conf",
+        "scram-sha-256"
+      ],
+      "nice_to_have": [
+        "password_encryption",
+        "auth-method"
+      ]
+    },
+    {
+      "q": "site:hub.docker.com/_/postgres official image documentation environment variables volumes",
+      "tags": [
+        "docker",
+        "postgresql",
+        "deployment"
+      ],
+      "must_have": [
+        "POSTGRES_PASSWORD",
+        "POSTGRES_USER",
+        "PGDATA"
+      ],
+      "nice_to_have": [
+        "volume",
+        "docker"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com/compose compose file reference ulimits sysctls",
+      "tags": [
+        "docker",
+        "compose",
+        "limits",
+        "kernel"
+      ],
+      "must_have": [
+        "ulimits",
+        "sysctls"
+      ],
+      "nice_to_have": [
+        "cpuset",
+        "memory",
+        "resources"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com/engine/reference/run logging driver local options max-size",
+      "tags": [
+        "docker",
+        "logging",
+        "operations"
+      ],
+      "must_have": [
+        "local",
+        "max-size"
+      ],
+      "nice_to_have": [
+        "log-driver",
+        "max-file"
+      ]
+    },
+    {
+      "q": "site:github.com prometheus-community/postgres_exporter README metrics 9187",
+      "tags": [
+        "monitoring",
+        "prometheus",
+        "postgresql"
+      ],
+      "must_have": [
+        "postgres_exporter",
+        "9187",
+        "DATA_SOURCE_NAME"
+      ],
+      "nice_to_have": [
+        "docker",
+        "Grafana"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 pg_stat_statements extension",
+      "tags": [
+        "postgresql",
+        "extensions",
+        "monitoring",
+        "tuning"
+      ],
+      "must_have": [
+        "pg_stat_statements",
+        "shared_preload_libraries"
+      ],
+      "nice_to_have": [
+        "query statistics",
+        "pg_catalog"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 track_io_timing configuration",
+      "tags": [
+        "postgresql",
+        "monitoring",
+        "io"
+      ],
+      "must_have": [
+        "track_io_timing"
+      ],
+      "nice_to_have": [
+        "pg_stat_io",
+        "timing"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 continuous archiving and PITR archive_mode archive_command wal_level restore_command",
+      "tags": [
+        "postgresql",
+        "backup",
+        "pitr"
+      ],
+      "must_have": [
+        "archive_mode",
+        "archive_command",
+        "wal_level",
+        "restore_command"
+      ],
+      "nice_to_have": [
+        "recovery_target_time",
+        "base backup"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 streaming replication setup replication slots synchronous_standby_names max_wal_senders",
+      "tags": [
+        "postgresql",
+        "replication",
+        "ha"
+      ],
+      "must_have": [
+        "replication slots",
+        "synchronous_standby_names",
+        "max_wal_senders"
+      ],
+      "nice_to_have": [
+        "synchronous_commit",
+        "primary",
+        "standby"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 wal_keep_size setting",
+      "tags": [
+        "postgresql",
+        "replication",
+        "wal"
+      ],
+      "must_have": [
+        "wal_keep_size"
+      ],
+      "nice_to_have": [
+        "replication",
+        "WAL retention"
+      ]
+    },
+    {
+      "q": "site:pgbackrest.org documentation quickstart stanza archive-push",
+      "tags": [
+        "backup",
+        "pgbackrest",
+        "pitr"
+      ],
+      "must_have": [
+        "stanza",
+        "archive-push"
+      ],
+      "nice_to_have": [
+        "S3",
+        "retention"
+      ]
+    },
+    {
+      "q": "site:wal-g.readthedocs.io PostgreSQL WAL-G setup WALG_S3_PREFIX wal-push",
+      "tags": [
+        "backup",
+        "wal-g",
+        "pitr"
+      ],
+      "must_have": [
+        "WALG_S3_PREFIX",
+        "wal-push"
+      ],
+      "nice_to_have": [
+        "PostgreSQL",
+        "S3"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 pgbench benchmarking tool",
+      "tags": [
+        "postgresql",
+        "benchmarking",
+        "performance"
+      ],
+      "must_have": [
+        "pgbench",
+        "tps"
+      ],
+      "nice_to_have": [
+        "scaling",
+        "latency"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 pg_test_fsync",
+      "tags": [
+        "postgresql",
+        "io",
+        "benchmarking"
+      ],
+      "must_have": [
+        "pg_test_fsync"
+      ],
+      "nice_to_have": [
+        "fsync",
+        "durability"
+      ]
+    },
+    {
+      "q": "site:learn.microsoft.com WSL2 database performance recommendations",
+      "tags": [
+        "wsl2",
+        "performance",
+        "microsoft"
+      ],
+      "must_have": [
+        "WSL2",
+        "database",
+        "performance"
+      ],
+      "nice_to_have": [
+        "fsync",
+        "IOPS"
+      ]
+    },
+    {
+      "q": "site:man7.org mount ext4 options noatime lazytime",
+      "tags": [
+        "filesystem",
+        "linux",
+        "ext4",
+        "performance"
+      ],
+      "must_have": [
+        "noatime",
+        "lazytime",
+        "ext4"
+      ],
+      "nice_to_have": [
+        "mount options",
+        "man page"
+      ]
+    },
+    {
+      "q": "site:learn.microsoft.com WSL best practices file system performance /mnt/c",
+      "tags": [
+        "wsl2",
+        "filesystem",
+        "performance"
+      ],
+      "must_have": [
+        "WSL2",
+        "/mnt/c",
+        "performance"
+      ],
+      "nice_to_have": [
+        "best practices",
+        "I/O"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com/compose/compose-file services sysctls reference",
+      "tags": [
+        "docker",
+        "compose",
+        "kernel",
+        "networking"
+      ],
+      "must_have": [
+        "sysctls"
+      ],
+      "nice_to_have": [
+        "somaxconn",
+        "tcp_keepalive"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 logging configuration logging_collector log_directory log_rotation_age log_truncate_on_rotation",
+      "tags": [
+        "postgresql",
+        "logging",
+        "operations"
+      ],
+      "must_have": [
+        "logging_collector",
+        "log_directory",
+        "log_rotation_age",
+        "log_truncate_on_rotation"
+      ],
+      "nice_to_have": [
+        "log_filename",
+        "log_line_prefix"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 idle_in_transaction_session_timeout",
+      "tags": [
+        "postgresql",
+        "config",
+        "locks"
+      ],
+      "must_have": [
+        "idle_in_transaction_session_timeout"
+      ],
+      "nice_to_have": [
+        "timeouts",
+        "locks"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 huge_pages configuration",
+      "tags": [
+        "postgresql",
+        "memory",
+        "performance"
+      ],
+      "must_have": [
+        "huge_pages"
+      ],
+      "nice_to_have": [
+        "huge TLB",
+        "memory management"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com/compose compose cpuset-cpus and cpu limits",
+      "tags": [
+        "docker",
+        "compose",
+        "performance"
+      ],
+      "must_have": [
+        "cpuset-cpus"
+      ],
+      "nice_to_have": [
+        "cpus",
+        "cpu_quota",
+        "resources"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/14 runtime configuration differences 14 resource consumption",
+      "tags": [
+        "postgresql",
+        "versioning",
+        "tuning"
+      ],
+      "must_have": [
+        "shared_buffers",
+        "work_mem",
+        "effective_cache_size"
+      ],
+      "nice_to_have": [
+        "PostgreSQL 14",
+        "maintenance_work_mem"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16 tcp_keepalives_idle tcp_keepalives_interval tcp_keepalives_count",
+      "tags": [
+        "postgresql",
+        "networking",
+        "config"
+      ],
+      "must_have": [
+        "tcp_keepalives_idle",
+        "tcp_keepalives_interval",
+        "tcp_keepalives_count"
+      ],
+      "nice_to_have": [
+        "keepalive",
+        "timeouts"
+      ]
+    }
+  ]
+}

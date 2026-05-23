@@ -1,0 +1,98 @@
+{
+  "meta": {
+    "run_id": "285a63a8-0208-43c1-8508-b661df93d718",
+    "timestamp": "2026-04-21T03:33:01.940765Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx is a CLI encoder/decoder; per rules CLI tools use bare-metal for maximum performance. Ubuntu provides apt, and this matches the plan\u2019s bare-metal choice; Docker is available but unnecessary.",
+    "tool_type": "cli"
+  },
+  "parameters": [
+    {
+      "name": "--threads",
+      "category": "critical",
+      "value": 12,
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "--cpu-used",
+      "category": "critical",
+      "value": 8,
+      "location": "command-line",
+      "format": "--cpu-used 8"
+    },
+    {
+      "name": "--row-mt",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--row-mt 1"
+    },
+    {
+      "name": "--tile-columns",
+      "category": "recommended",
+      "value": 2,
+      "location": "command-line",
+      "format": "--tile-columns 4"
+    },
+    {
+      "name": "--tile-rows",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--tile-rows 1"
+    },
+    {
+      "name": "--passes",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--passes 1"
+    },
+    {
+      "name": "--deadline",
+      "category": "recommended",
+      "value": "realtime",
+      "location": "command-line",
+      "format": "--deadline good"
+    },
+    {
+      "name": "--auto-alt-ref",
+      "category": "recommended",
+      "value": 0,
+      "location": "command-line",
+      "format": "--auto-alt-ref 0"
+    },
+    {
+      "name": "--lag-in-frames",
+      "category": "recommended",
+      "value": 0,
+      "location": "command-line",
+      "format": "--lag-in-frames 0"
+    },
+    {
+      "name": "--static-thresh",
+      "category": "recommended",
+      "value": 1800,
+      "location": "command-line",
+      "format": "--static-thresh 500"
+    },
+    {
+      "name": "--sb-size",
+      "category": "recommended",
+      "value": 64,
+      "location": "command-line",
+      "format": "--sb-size 64"
+    }
+  ],
+  "config_files": [],
+  "steps": [],
+  "validation": {},
+  "rollback": {}
+}

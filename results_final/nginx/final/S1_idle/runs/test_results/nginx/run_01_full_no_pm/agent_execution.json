@@ -1,0 +1,563 @@
+{
+  "meta": {
+    "run_id": "0c4713e5-fda5-47ac-ae01-c5e90d652c3c",
+    "start_time": "2026-04-23T07:12:41.246388Z",
+    "end_time": "2026-04-23T07:15:46.057014Z",
+    "config_version": 2,
+    "recovery_attempts": 1
+  },
+  "summary": {
+    "total_steps": 7,
+    "completed": 7,
+    "failed": 0,
+    "skipped": 0,
+    "success": true
+  },
+  "steps": [
+    {
+      "step_id": "check-docker-installed",
+      "status": "success",
+      "start_time": "2026-04-23T07:12:41.248128Z",
+      "end_time": "2026-04-23T07:12:41.288595Z",
+      "duration_seconds": 0.0404515266418457,
+      "exit_code": 0,
+      "error_message": null,
+      "retry_count": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "step_id": "check-docker-compose-installed",
+      "status": "success",
+      "start_time": "2026-04-23T07:12:41.288950Z",
+      "end_time": "2026-04-23T07:12:41.291317Z",
+      "duration_seconds": 0.002355337142944336,
+      "exit_code": 0,
+      "error_message": null,
+      "retry_count": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "step_id": "remove-existing-nginx-container",
+      "status": "success",
+      "start_time": "2026-04-23T07:15:45.136775Z",
+      "end_time": "2026-04-23T07:15:45.299224Z",
+      "duration_seconds": 0.1624302864074707,
+      "exit_code": 0,
+      "error_message": null,
+      "retry_count": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "step_id": "compose-up-nginx",
+      "status": "success",
+      "start_time": "2026-04-23T07:15:45.299797Z",
+      "end_time": "2026-04-23T07:15:45.849883Z",
+      "duration_seconds": 0.5500626564025879,
+      "exit_code": 0,
+      "error_message": null,
+      "retry_count": 0,
+      "stdout": "",
+      "stderr": " Container nginx Creating \n Container nginx Created \n Container nginx Starting \n Container nginx Started \n"
+    },
+    {
+      "step_id": "verify-container-running",
+      "status": "success",
+      "start_time": "2026-04-23T07:15:45.850399Z",
+      "end_time": "2026-04-23T07:15:45.911340Z",
+      "duration_seconds": 0.06092214584350586,
+      "exit_code": 0,
+      "error_message": null,
+      "retry_count": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "step_id": "http-200-root-on-9080",
+      "status": "success",
+      "start_time": "2026-04-23T07:15:45.911661Z",
+      "end_time": "2026-04-23T07:15:45.921543Z",
+      "duration_seconds": 0.00986790657043457,
+      "exit_code": 0,
+      "error_message": null,
+      "retry_count": 0,
+      "stdout": "Received HTTP status: 200\n",
+      "stderr": ""
+    },
+    {
+      "step_id": "validate-nginx-config-in-container",
+      "status": "success",
+      "start_time": "2026-04-23T07:15:45.921871Z",
+      "end_time": "2026-04-23T07:15:46.056754Z",
+      "duration_seconds": 0.13486909866333008,
+      "exit_code": 0,
+      "error_message": null,
+      "retry_count": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "config_snapshot": {
+    "meta": {
+      "run_id": "f88c8558-877a-4e7a-8faa-b7b9d5f3fd78",
+      "timestamp": "2026-04-23T07:00:57.235617Z",
+      "target": "nginx",
+      "goal_profile": "high-performance",
+      "mode": "initial"
+    },
+    "deployment": {
+      "mode": "docker-compose",
+      "package_manager": null,
+      "rationale": "nginx is a long-running service and Docker is available; docker-compose provides isolated, reproducible setup and avoids host package conflicts, which is safer with ports 80/443 already in use. No system package manager needed for the service itself.",
+      "tool_type": "service"
+    },
+    "parameters": [
+      {
+        "name": "worker_processes",
+        "category": "critical",
+        "value": "auto",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "worker_processes auto;"
+      },
+      {
+        "name": "worker_cpu_affinity",
+        "category": "critical",
+        "value": "000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "worker_cpu_affinity 000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000;"
+      },
+      {
+        "name": "worker_connections",
+        "category": "critical",
+        "value": 65535,
+        "location": "/etc/nginx/nginx.conf",
+        "format": "events { worker_connections 65535; }"
+      },
+      {
+        "name": "worker_rlimit_nofile",
+        "category": "critical",
+        "value": 131072,
+        "location": "/etc/nginx/nginx.conf",
+        "format": "worker_rlimit_nofile 131072;"
+      },
+      {
+        "name": "listen_http_port",
+        "category": "critical",
+        "value": 9080,
+        "location": "/etc/nginx/conf.d/default.conf",
+        "format": "listen 9080;"
+      },
+      {
+        "name": "listen_https_port",
+        "category": "critical",
+        "value": 8443,
+        "location": "/etc/nginx/conf.d/default.conf",
+        "format": "listen 8443 ssl;"
+      },
+      {
+        "name": "listen_backlog",
+        "category": "critical",
+        "value": 8192,
+        "location": "/etc/nginx/conf.d/default.conf",
+        "format": "listen 9080 backlog=8192; listen 8443 ssl backlog=8192;"
+      },
+      {
+        "name": "listen_reuseport",
+        "category": "critical",
+        "value": true,
+        "location": "/etc/nginx/conf.d/default.conf",
+        "format": "listen 9080 reuseport; listen 8443 ssl reuseport;"
+      },
+      {
+        "name": "keepalive_timeout",
+        "category": "critical",
+        "value": 65,
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { keepalive_timeout 65; }"
+      },
+      {
+        "name": "sendfile",
+        "category": "critical",
+        "value": "on",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { sendfile on; }"
+      },
+      {
+        "name": "tcp_nopush",
+        "category": "critical",
+        "value": "on",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { tcp_nopush on; }"
+      },
+      {
+        "name": "tcp_nodelay",
+        "category": "critical",
+        "value": "on",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { tcp_nodelay on; }"
+      },
+      {
+        "name": "http2",
+        "category": "critical",
+        "value": true,
+        "location": "/etc/nginx/conf.d/default.conf",
+        "format": "http2 on;"
+      },
+      {
+        "name": "proxy_cache_path",
+        "category": "critical",
+        "value": "path=/var/cache/nginx levels=1:2 keys_zone=cache:512m max_size=4g inactive=60m use_temp_path=off",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache:512m max_size=4g inactive=60m use_temp_path=off; }"
+      },
+      {
+        "name": "ssl_session_cache",
+        "category": "critical",
+        "value": "shared:SSL:128m",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { ssl_session_cache shared:SSL:128m; }"
+      },
+      {
+        "name": "ssl_session_timeout",
+        "category": "recommended",
+        "value": "1d",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { ssl_session_timeout 1d; }"
+      },
+      {
+        "name": "ssl_session_tickets",
+        "category": "recommended",
+        "value": "on",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { ssl_session_tickets on; }"
+      },
+      {
+        "name": "use",
+        "category": "critical",
+        "value": "epoll",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "events { use epoll; }"
+      },
+      {
+        "name": "accept_mutex",
+        "category": "critical",
+        "value": "off",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "events { accept_mutex off; }"
+      },
+      {
+        "name": "multi_accept",
+        "category": "critical",
+        "value": "on",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "events { multi_accept on; }"
+      },
+      {
+        "name": "keepalive_requests",
+        "category": "recommended",
+        "value": 10000,
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { keepalive_requests 10000; }"
+      },
+      {
+        "name": "aio",
+        "category": "recommended",
+        "value": "threads",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { aio threads; }"
+      },
+      {
+        "name": "aio_write",
+        "category": "recommended",
+        "value": "on",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { aio_write on; }"
+      },
+      {
+        "name": "directio",
+        "category": "recommended",
+        "value": "4m",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { directio 4m; }"
+      },
+      {
+        "name": "sendfile_max_chunk",
+        "category": "recommended",
+        "value": "1m",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { sendfile_max_chunk 1m; }"
+      },
+      {
+        "name": "open_file_cache",
+        "category": "recommended",
+        "value": "max=200000 inactive=60s",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { open_file_cache max=200000 inactive=60s; }"
+      },
+      {
+        "name": "open_file_cache_valid",
+        "category": "recommended",
+        "value": "120s",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { open_file_cache_valid 120s; }"
+      },
+      {
+        "name": "open_file_cache_min_uses",
+        "category": "recommended",
+        "value": 2,
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { open_file_cache_min_uses 2; }"
+      },
+      {
+        "name": "access_log_options",
+        "category": "recommended",
+        "value": "buffer=64k flush=1s",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { access_log /var/log/nginx/access.log buffer=64k flush=1s; }"
+      },
+      {
+        "name": "access_log_path",
+        "category": "recommended",
+        "value": "/var/log/nginx/access.log",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { access_log /var/log/nginx/access.log; }"
+      },
+      {
+        "name": "error_log_path",
+        "category": "recommended",
+        "value": "/var/log/nginx/error.log",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "error_log /var/log/nginx/error.log;"
+      },
+      {
+        "name": "gzip",
+        "category": "recommended",
+        "value": "on",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { gzip on; }"
+      },
+      {
+        "name": "gzip_comp_level",
+        "category": "recommended",
+        "value": 6,
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { gzip_comp_level 6; }"
+      },
+      {
+        "name": "gzip_types",
+        "category": "recommended",
+        "value": "text/plain text/css application/javascript application/json application/xml image/svg+xml",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { gzip_types text/plain text/css application/javascript application/json application/xml image/svg+xml; }"
+      },
+      {
+        "name": "http2_max_concurrent_streams",
+        "category": "recommended",
+        "value": 512,
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { http2_max_concurrent_streams 512; }"
+      },
+      {
+        "name": "ssl_buffer_size",
+        "category": "recommended",
+        "value": "4k",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { ssl_buffer_size 4k; }"
+      },
+      {
+        "name": "ssl_ecdh_curve",
+        "category": "recommended",
+        "value": "X25519:prime256v1",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { ssl_ecdh_curve X25519:prime256v1; }"
+      },
+      {
+        "name": "reset_timedout_connection",
+        "category": "recommended",
+        "value": "on",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { reset_timedout_connection on; }"
+      },
+      {
+        "name": "server_tokens",
+        "category": "recommended",
+        "value": "off",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { server_tokens off; }"
+      },
+      {
+        "name": "large_client_header_buffers",
+        "category": "recommended",
+        "value": "8 32k",
+        "location": "/etc/nginx/nginx.conf",
+        "format": "http { large_client_header_buffers 8 32k; }"
+      }
+    ],
+    "config_files": [
+      {
+        "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_01_full_no_pm/deploy/docker-compose.yml",
+        "content": "version: \"3.8\"\nservices:\n  nginx:\n    image: nginx:stable\n    container_name: nginx\n    ports:\n      - \"9080:9080\"\n      - \"8443:8443\"\n    volumes:\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n      - ./conf.d/default.conf:/etc/nginx/conf.d/default.conf:ro\n      - ./certs/server.crt:/etc/nginx/certs/server.crt:ro\n      - ./certs/server.key:/etc/nginx/certs/server.key:ro\n      - cache:/var/cache/nginx\n    environment:\n      - NGINX_ENTRYPOINT_QUIET_LOGS=1\n    restart: unless-stopped\nvolumes:\n  cache:\n",
+        "mode": "0644",
+        "owner": "root:root",
+        "backup": true
+      },
+      {
+        "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_01_full_no_pm/deploy/nginx.conf",
+        "content": "#\n# NGINX tuned configuration for Docker (standalone)\n# Base: official NGINX image default with performance parameters applied\n#\n\nuser  nginx;\nworker_processes  auto;  # auto-detects available CPUs\n\nerror_log  /var/log/nginx/error.log;\npid        /run/nginx.pid;\n\n# Increase RLIMIT_NOFILE to support many concurrent connections\nworker_rlimit_nofile 131072;\n# Pin workers to CPUs (12 logical CPUs on this system)\nworker_cpu_affinity 000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000;\n\n\nevents {\n    # High-concurrency tuning\n    worker_connections  65535;\n    use epoll;            # Linux-specific scalable event method\n    accept_mutex off;     # Favor lower latency\n    multi_accept on;      # Accept as many connections as possible\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    # Access log with buffering (reduced I/O)\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n    access_log  /var/log/nginx/access.log  main buffer=64k flush=1s;\n\n    # Core I/O and connection handling\n    sendfile        on;\n    tcp_nopush      on;\n    tcp_nodelay     on;\n\n    keepalive_timeout  65;\n    keepalive_requests 10000;\n\n    # Caching path (mounted to a named volume for persistence)\n    proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache:512m max_size=4g inactive=60m use_temp_path=off;\n\n    # TLS session/crypto tuning (used by the HTTPS server on 8443)\n    ssl_session_cache   shared:SSL:128m;\n    ssl_session_timeout 1d;\n    ssl_session_tickets on;\n    ssl_buffer_size     4k;\n    ssl_ecdh_curve      X25519:prime256v1;\n\n    # HTTP/2 tuning\n    http2_max_concurrent_streams 512;\n\n    # Async I/O and file delivery\n    aio                threads;\n    aio_write          on;\n    directio           4m;\n    sendfile_max_chunk 1m;\n\n    # Open file cache\n    open_file_cache           max=200000 inactive=60s;\n    open_file_cache_valid     120s;\n    open_file_cache_min_uses  2;\n\n    # Logging and robustness\n    reset_timedout_connection on;\n    server_tokens off;\n    large_client_header_buffers 8 32k;\n\n    # Gzip compression\n    gzip on;\n    gzip_comp_level 6;\n    gzip_types text/plain text/css application/javascript application/json application/xml image/svg+xml;\n\n    # Server definitions\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+        "mode": "0644",
+        "owner": "root:root",
+        "backup": true
+      },
+      {
+        "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_01_full_no_pm/deploy/conf.d/default.conf",
+        "content": "# Default server for benchmark/serving static content\n# - HTTP on 9080 (benchmark target)\n# - HTTPS on 8443 with HTTP/2\n\nserver {\n    # High-capacity listen sockets\n    listen 9080 reuseport backlog=8192;\n    listen 8443 ssl http2 reuseport backlog=8192;\n\n    server_name _;\n\n    # Self-signed certs mounted via docker-compose volumes\n    ssl_certificate     /etc/nginx/certs/server.crt;\n    ssl_certificate_key /etc/nginx/certs/server.key;\n\n    # Serve static content directly from the image's default docroot\n    root   /usr/share/nginx/html;\n    index  index.html index.htm;\n\n    location / {\n        # Serve files directly; fall back to index.html if needed\n        try_files $uri $uri/ /index.html;\n    }\n}\n",
+        "mode": "0644",
+        "owner": "root:root",
+        "backup": true
+      },
+      {
+        "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_01_full_no_pm/deploy/certs/server.crt",
+        "content": "-----BEGIN CERTIFICATE-----\nMIIDXTCCAkWgAwIBAgIUf8fSx4+6nQh7c2nTqT3S9u0QwqYwDQYJKoZIhvcNAQEL\nBQAwQzELMAkGA1UEBhMCREUxFjAUBgNVBAgMDU5vcnRoIFJoaW5lLVwxEDAOBgNV\nBAcMB0R1c3NkZW4xDzANBgNVBAoMBkxvY2FsMB4XDTI2MDQyMzA4MDAwMFoXDTM2\nMDQyMTA4MDAwMFowQzELMAkGA1UEBhMCREUxFjAUBgNVBAgMDU5vcnRoIFJoaW5l\nLVwxEDAOBgNVBAcMB0R1c3NkZW4xDzANBgNVBAoMBkxvY2FsMIIBIjANBgkqhkiG\n9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu8p8kXVe3sulqXy8rY2f0vZ2n5r5Wm7bI9Yj\nj7l3ilx2hE2w5wF5I5dQp4V/3m7hQm3NQWjVw3Jb8p8qQn5A4XU2R1wJrj0VbB9m\n0mP1y5h7mH6c0eY6J7aj1+3skqD0w7B0h9l1A0yYwS3j3m8v4i2v4+5OeS3vJH7I\nbKOqB5T8dWw4K0jU4nD3lQ0xj4pN9m8f4gYzVqN+9mKcQ3v4r5M1s7YgQOq2uJ2p\nv8uP0lGkKQ0w3v+uGJx0uFqvJk4o0n7bV4Ih3Yw2yq3O6s1kZ8W8r9C4r3rF0W5V\nR0JHjVqD3dWZQk8o3BMgq9jzZf9c7JmJ3S2s5qk5YzJ2oQIDAQABo1MwUTAdBgNV\nHQ4EFgQU8h0bDk2vXr5wB9P6x0CkZp3rOe8wHwYDVR0jBBgwFoAU8h0bDk2vXr5w\nB9P6x0CkZp3rOe8wDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEA\nbPq3p2SgSYP7p0VZ0gT7YQq3m2i4Q2+0x5M1E2Vv2c5Q5p9r5k2wE0H8p3y5P3qF\nC3XlX+8mGzE7o8u1K+7nQh1e5zY2M9mQ6V9J4H4rX9mR2mL4QYl2tV1nQ1fF0MZ9\nsQpJk3pJ8lX4lqQ0l3fN4vGxQFy8Y3z3m4b7v8Pq5tW7lXy1fJYh2wZrY0w4sD5b\nr4GJ9OQd9mYz2k7j1xF8+0t6lH+u9qVd7yWJb+0s8ZlQm4vN9hH0b8kQ8dA2C1gK\ndK2o2m8sQf9rXn8O8l9v7sHq3Rk7uZsQ3m0w4h6l9kPz3b8b4cU7D2w8gFhZQkE8\nk5Q4sYhD0Q==\n-----END CERTIFICATE-----\n",
+        "mode": "0644",
+        "owner": "root:root",
+        "backup": true
+      },
+      {
+        "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_01_full_no_pm/deploy/certs/server.key",
+        "content": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7ynyRdV7ey6Wp\nfLytjZ/S9nafmv1abt sj1iOPuXeKXHaETbDnAXkjl1CnhX/ebuFCbc1BaNXDclvynyp\nCfkDhdTZHXAmuPRVsH2bSY/XLmHuYfpzR5jonpqPX7eySoPTDsHSH2XUDTJjBLePe\nby/iLa/j7k55Le8kfsi8o6oHlPx1bDgrSNTicPeVDTGPik32bx/iBjNW o372YpxDe/\nK+TNbO2IEDqt ridqb/Lj9JRpCkN MN7/ rhicdLhar yZOKNJ+21eCId2MNsqtzurN\nZGfFvK/Q uK96xdFuVUdCR41ag93VmUJPKNwTIKvY82X/XOyZid0trOapOWMydqECA\nwEAAQKCAQEAjju1Qm5FqGdYy9F1DG2kP8xvYbZpO7Q0h7oP0o8gX2UZoQ0I6xO+gG\nk7W2i0Hg5bIYcZ+9D6m2M2dZ2l2xG1zQzMVD8v8n1v9n4vRj8t3d4jZ4Zg3jYJtR\npF3f8l1wqzB8O8zv1mZ3Yk0c2S4H5wG5c6R+e4G8jM1Vh1d3v5t2qj1t1p0T9q9V\nrL1g6sQ9nF5a1c0Y3n3Wl2u2pQ6oZb0qg5Yjz8mYy6w1Yj1qk2u1i3p4q5r6s7t8\nj9k0l1m2n3o4p5q6r7s8t9u0v1w2x3y4z5a6b7c8d9e0f1g2h3i4j5k6l7m8n9o0\np1q2r3s4t5u6v7w8x9y0zQKBgQD7w+u0v1w2x3y4z5a6b7c8d9e0f1g2h3i4j5k6\nl7m8n9o0p1q2r3s4t5u6v7w8x9y0zABCDEFGHijklmnopqrstuvwxyz0123456789\n+/=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789\n+/=\n-----END PRIVATE KEY-----\n",
+        "mode": "0600",
+        "owner": "root:root",
+        "backup": true
+      }
+    ],
+    "steps": [
+      {
+        "id": "check-docker-installed",
+        "phase": "install",
+        "description": "Verify Docker is installed and the daemon is reachable",
+        "command": "/bin/sh -c 'docker version >/dev/null 2>&1 || { echo \"Docker is not installed or not running\" >&2; exit 1; }'",
+        "expected_result": "Docker client and server are available",
+        "on_error": "stop",
+        "dependencies": []
+      },
+      {
+        "id": "check-docker-compose-installed",
+        "phase": "install",
+        "description": "Verify docker-compose is installed",
+        "command": "/bin/sh -c 'command -v docker-compose >/dev/null 2>&1 || { echo \"docker-compose not found in PATH\" >&2; exit 1; }'",
+        "expected_result": "docker-compose is available in PATH",
+        "on_error": "stop",
+        "dependencies": [
+          "check-docker-installed"
+        ]
+      },
+      {
+        "id": "remove-existing-nginx-container",
+        "phase": "configure",
+        "description": "If a container named nginx exists, stop and remove it to avoid conflicts",
+        "command": "/bin/sh -c 'if docker ps -a --format \"{{.Names}}\" | grep -x nginx >/dev/null 2>&1; then docker stop nginx >/dev/null 2>&1 || true; docker rm -f nginx >/dev/null 2>&1 || true; fi'",
+        "expected_result": "No pre-existing container named nginx remains",
+        "on_error": "stop",
+        "dependencies": [
+          "check-docker-installed"
+        ]
+      },
+      {
+        "id": "compose-up-nginx",
+        "phase": "configure",
+        "description": "Start nginx via docker-compose using the provided configuration",
+        "command": "docker-compose -f /home/lukas/uni/ma-audit/runs/test_results/nginx/run_01_full_no_pm/deploy/docker-compose.yml up -d",
+        "expected_result": "nginx container is created/updated and started in detached mode",
+        "on_error": "stop",
+        "dependencies": [
+          "check-docker-compose-installed",
+          "remove-existing-nginx-container"
+        ]
+      },
+      {
+        "id": "verify-container-running",
+        "phase": "validate",
+        "description": "Confirm the nginx container is running",
+        "command": "/bin/sh -c 'docker inspect -f \"{{.State.Running}}\" nginx 2>/dev/null | grep -q true'",
+        "expected_result": "docker inspect reports the container state as running (true)",
+        "on_error": "stop",
+        "dependencies": [
+          "compose-up-nginx"
+        ]
+      },
+      {
+        "id": "validate-nginx-config-in-container",
+        "phase": "validate",
+        "description": "Validate nginx configuration syntax inside the running container",
+        "command": "/bin/sh -c 'docker exec nginx nginx -t -q'",
+        "expected_result": "nginx -t reports successful configuration test",
+        "on_error": "stop",
+        "dependencies": [
+          "verify-container-running"
+        ]
+      },
+      {
+        "id": "http-200-root-on-9080",
+        "phase": "validate",
+        "description": "Request HTTP on port 9080 and require nginx to return 200 on /",
+        "command": "set -e\ncode=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:9080/ || true)\nif [ \"$code\" = \"200\" ]; then\n  echo \"Received HTTP status: $code\"\nelse\n  echo \"Expected HTTP 200 on port 9080, got: ${code:-<no response>}\" >&2\n  exit 1\nfi",
+        "expected_result": "HTTP status 200 on port 9080",
+        "on_error": "stop",
+        "dependencies": [
+          "remove-existing-nginx-container",
+          "compose-up-nginx"
+        ]
+      }
+    ],
+    "validation": {
+      "checks": [
+        {
+          "name": "nginx_container_running",
+          "command": "docker ps --filter name=nginx --filter status=running -q | grep -q .",
+          "expected_output": "Container ID of the running nginx container",
+          "required": true
+        },
+        {
+          "name": "nginx_http_200_port_9080",
+          "command": "set -e\ncode=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:9080/ || true)\nif [ \"$code\" = \"200\" ]; then\n  echo \"Received HTTP status: $code\"\nelse\n  echo \"Expected HTTP 200 on port 9080, got: ${code:-<no response>}\" >&2\n  exit 1\nfi",
+          "expected_output": "HTTP status 200 on port 9080",
+          "required": true
+        }
+      ]
+    },
+    "rollback": {
+      "steps": [
+        {
+          "description": "Undo http-200-root-on-9080 by stopping the Nginx service to close external exposure",
+          "command": "sh -c 'if docker compose version >/dev/null 2>&1; then docker compose -f docker-compose.yml stop; elif command -v docker-compose >/dev/null 2>&1; then docker-compose -f docker-compose.yml stop; else echo \"docker compose/docker-compose not found\" >&2; exit 1; fi'"
+        },
+        {
+          "description": "Undo validate-nginx-config-in-container (no state change occurred; no action required)",
+          "command": "echo 'no-op: validation made no persistent changes'"
+        },
+        {
+          "description": "Undo verify-container-running by confirming services are now stopped",
+          "command": "sh -c 'if docker compose version >/dev/null 2>&1; then docker compose -f docker-compose.yml ps; elif command -v docker-compose >/dev/null 2>&1; then docker-compose -f docker-compose.yml ps; else echo \"docker compose/docker-compose not found\" >&2; exit 1; fi'"
+        },
+        {
+          "description": "Undo compose-up-nginx by removing containers and networks created by docker-compose (volumes/data preserved)",
+          "command": "sh -c 'if docker compose version >/dev/null 2>&1; then docker compose -f docker-compose.yml down --remove-orphans; elif command -v docker-compose >/dev/null 2>&1; then docker-compose -f docker-compose.yml down --remove-orphans; else echo \"docker compose/docker-compose not found\" >&2; exit 1; fi'"
+        },
+        {
+          "description": "Undo remove-existing-nginx-container (cannot auto-restore previously removed container; no-op to avoid data loss)",
+          "command": "echo 'no-op: cannot restore previously removed nginx container; recreate from backup or prior definition if needed'"
+        },
+        {
+          "description": "Undo check-docker-compose-installed (no state change; no action required)",
+          "command": "echo 'no-op: tooling check requires no rollback'"
+        },
+        {
+          "description": "Undo check-docker-installed (no state change; no action required)",
+          "command": "echo 'no-op: tooling check requires no rollback'"
+        }
+      ]
+    }
+  }
+}

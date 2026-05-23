@@ -1,0 +1,416 @@
+{
+  "meta": {
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-24T01:25:02.161035Z",
+    "source_run_id": "6c2f1d54-fb23-41c6-abb8-748b3dadffa4"
+  },
+  "deployment": {
+    "tool_type": "service",
+    "mode": "docker-compose",
+    "rationale": "nginx is a long-running web service listening on 80/443; Docker is available, and docker-compose provides isolated, reproducible deployment without system package conflicts.",
+    "prerequisites": [
+      "Docker Engine (package: docker.io or docker-ce)",
+      "Docker Compose v2 (package: docker-compose-plugin)"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "workers": 12,
+      "affinity": "0-11"
+    },
+    "memory": {
+      "cache_mb": 2048,
+      "limits": "6g"
+    },
+    "network": {
+      "ports": [
+        9080,
+        9443
+      ],
+      "backlog": 65535,
+      "keepalive": 30
+    },
+    "storage": {
+      "fs": "ext4",
+      "mount_opts": [
+        "noatime",
+        "nodiratime"
+      ],
+      "logs_path": "/var/log/nginx"
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "worker_processes",
+        "proposed": 12,
+        "reason": "Match 12 logical CPUs to maximize parallelism on this host"
+      },
+      {
+        "name": "worker_cpu_affinity",
+        "proposed": "000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000",
+        "reason": "Pin each worker to a distinct CPU (0-11) to reduce context switching"
+      },
+      {
+        "name": "worker_connections",
+        "proposed": 16384,
+        "reason": "Support ~200k concurrent connections across 12 workers within 16 GB RAM"
+      },
+      {
+        "name": "worker_rlimit_nofile",
+        "proposed": 500000,
+        "reason": "Raise per-worker FD limit to match high connection counts and open files"
+      },
+      {
+        "name": "events.use",
+        "proposed": "epoll",
+        "reason": "Use the most efficient event mechanism on Linux for high concurrency"
+      },
+      {
+        "name": "events.multi_accept",
+        "proposed": "on",
+        "reason": "Accept as many new connections as possible per event loop iteration"
+      },
+      {
+        "name": "events.accept_mutex",
+        "proposed": "off",
+        "reason": "Disable when using SO_REUSEPORT to reduce accept lock contention"
+      },
+      {
+        "name": "listen_ports",
+        "proposed": [
+          9080,
+          9443
+        ],
+        "reason": "Avoid conflicts on 80/443 already in use; matches requested custom ports"
+      },
+      {
+        "name": "listen.backlog",
+        "proposed": 65535,
+        "reason": "Deep accept queue to handle bursts; aligns with kernel somaxconn"
+      },
+      {
+        "name": "listen.reuseport",
+        "proposed": "on",
+        "reason": "Distribute incoming connections across workers without accept lock"
+      },
+      {
+        "name": "http.keepalive_timeout",
+        "proposed": 30,
+        "reason": "Matches sizing decision; balances connection reuse vs. resource usage"
+      },
+      {
+        "name": "http.keepalive_requests",
+        "proposed": 10000,
+        "reason": "Allow many requests per keepalive connection to reduce handshakes"
+      },
+      {
+        "name": "http.sendfile",
+        "proposed": "on",
+        "reason": "Zero-copy send for static and proxied content to lower CPU and copies"
+      },
+      {
+        "name": "http.aio",
+        "proposed": "threads",
+        "reason": "Asynchronous file I/O to avoid blocking workers on disk operations"
+      },
+      {
+        "name": "http.tcp_nopush",
+        "proposed": "on",
+        "reason": "Coalesce packets for larger writes; improves throughput on big responses"
+      },
+      {
+        "name": "http.tcp_nodelay",
+        "proposed": "on",
+        "reason": "Reduce latency for small responses on keepalive connections"
+      },
+      {
+        "name": "net.core.somaxconn",
+        "proposed": 65535,
+        "reason": "Kernel accept queue size to match listen backlog for burst handling"
+      },
+      {
+        "name": "net.ipv4.tcp_max_syn_backlog",
+        "proposed": 65535,
+        "reason": "Expand half-open SYN queue to sustain high connection rates"
+      },
+      {
+        "name": "net.core.default_qdisc",
+        "proposed": "fq",
+        "reason": "Fair-queuing qdisc required for modern congestion control performance"
+      },
+      {
+        "name": "net.ipv4.tcp_congestion_control",
+        "proposed": "bbr",
+        "reason": "Increase throughput and lower latency under load vs. cubic on modern stacks"
+      },
+      {
+        "name": "fs.file-max",
+        "proposed": 1000000,
+        "reason": "Raise system-wide file descriptor ceiling to support nginx nofile limits"
+      }
+    ],
+    "recommended": [
+      {
+        "name": "sendfile_max_chunk",
+        "proposed": "1m",
+        "reason": "Throttle very large sendfile writes to avoid starving other connections"
+      },
+      {
+        "name": "directio",
+        "proposed": "4m",
+        "reason": "Bypass page cache for large files to reduce cache pollution"
+      },
+      {
+        "name": "open_file_cache.max",
+        "proposed": 200000,
+        "reason": "Cache open FDs and stat info for hot files to reduce syscalls"
+      },
+      {
+        "name": "open_file_cache.inactive",
+        "proposed": "20s",
+        "reason": "Drop unused cache entries quickly while retaining hot entries"
+      },
+      {
+        "name": "open_file_cache_valid",
+        "proposed": "60s",
+        "reason": "Revalidate cached file metadata periodically"
+      },
+      {
+        "name": "open_file_cache_min_uses",
+        "proposed": 2,
+        "reason": "Cache only files used more than once to avoid cold noise"
+      },
+      {
+        "name": "gzip",
+        "proposed": "on",
+        "reason": "Compress text responses to cut bandwidth and improve perceived speed"
+      },
+      {
+        "name": "gzip_comp_level",
+        "proposed": 5,
+        "reason": "Balanced CPU cost vs. compression ratio for high-throughput workloads"
+      },
+      {
+        "name": "gzip_min_length",
+        "proposed": 1024,
+        "reason": "Avoid compressing very small responses"
+      },
+      {
+        "name": "gzip_types",
+        "proposed": "text/plain text/css application/javascript application/json application/xml text/xml application/rss+xml text/javascript",
+        "reason": "Compress common textual MIME types"
+      },
+      {
+        "name": "http2",
+        "proposed": "on",
+        "reason": "Enable HTTP/2 on TLS listener (9443) for multiplexing and header compression"
+      },
+      {
+        "name": "ssl_session_cache",
+        "proposed": "shared:SSL:100m",
+        "reason": "Reduce TLS handshake CPU by reusing sessions at high QPS"
+      },
+      {
+        "name": "ssl_session_timeout",
+        "proposed": "10m",
+        "reason": "Keep session entries long enough to be reused in busy environments"
+      },
+      {
+        "name": "ssl_session_tickets",
+        "proposed": "off",
+        "reason": "Improve forward secrecy and avoid ticket key management overhead"
+      },
+      {
+        "name": "ssl_protocols",
+        "proposed": "TLSv1.2 TLSv1.3",
+        "reason": "Limit to modern, fast, secure protocol versions"
+      },
+      {
+        "name": "ssl_ciphers",
+        "proposed": "TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256:HIGH:!aNULL:!MD5",
+        "reason": "Prefer AEAD ciphers for performance and security"
+      },
+      {
+        "name": "ssl_buffer_size",
+        "proposed": "4k",
+        "reason": "Reduce per-connection memory and latency for TLS records"
+      },
+      {
+        "name": "proxy_cache_path",
+        "proposed": "/var/cache/nginx levels=1:2 keys_zone=cache_zone:256m max_size=2g inactive=60m use_temp_path=off",
+        "reason": "Configure 2 GB cache (per sizing) with 256 MB keys_zone for hot metadata"
+      },
+      {
+        "name": "access_log.buffer",
+        "proposed": "128k",
+        "reason": "Buffer log writes to reduce syscall frequency on busy servers"
+      },
+      {
+        "name": "access_log.flush",
+        "proposed": "5s",
+        "reason": "Bounded delay for buffered logs to balance durability and performance"
+      },
+      {
+        "name": "server_names_hash_bucket_size",
+        "proposed": 128,
+        "reason": "Avoid hash collisions with many server_names"
+      },
+      {
+        "name": "types_hash_max_size",
+        "proposed": 2048,
+        "reason": "Larger MIME type hash for faster lookups"
+      },
+      {
+        "name": "net.core.netdev_max_backlog",
+        "proposed": 250000,
+        "reason": "Increase NIC packet backlog to handle bursts before kernel drops"
+      },
+      {
+        "name": "net.core.rmem_max",
+        "proposed": 33554432,
+        "reason": "Permit large socket receive buffers for high BDP paths"
+      },
+      {
+        "name": "net.core.wmem_max",
+        "proposed": 33554432,
+        "reason": "Permit large socket send buffers for high BDP paths"
+      },
+      {
+        "name": "net.ipv4.tcp_rmem",
+        "proposed": "4096 87380 33554432",
+        "reason": "Auto-tunable TCP receive window suitable for high throughput"
+      },
+      {
+        "name": "net.ipv4.tcp_wmem",
+        "proposed": "4096 65536 33554432",
+        "reason": "Auto-tunable TCP send window suitable for high throughput"
+      },
+      {
+        "name": "net.ipv4.tcp_mtu_probing",
+        "proposed": 1,
+        "reason": "Avoid PMTU blackholes that can stall large transfers"
+      },
+      {
+        "name": "net.ipv4.tcp_fastopen",
+        "proposed": 3,
+        "reason": "Enable TFO for both client and server to reduce handshake latency"
+      },
+      {
+        "name": "ip_local_port_range",
+        "proposed": "1024 65535",
+        "reason": "Widen ephemeral port range to support high connection churn"
+      },
+      {
+        "name": "mount_opts",
+        "proposed": [
+          "noatime",
+          "nodiratime"
+        ],
+        "reason": "Reduce fs metadata writes on ext4 for content and logs"
+      },
+      {
+        "name": "logs_path",
+        "proposed": "/var/log/nginx",
+        "reason": "Consistent log location aligned with sizing and distro conventions"
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "nginx",
+    "caps": [
+      "CAP_NET_BIND_SERVICE"
+    ],
+    "tls": {
+      "enable": true,
+      "http2": true
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/nginx/access.log",
+      "error_log": "/var/log/nginx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": true,
+      "endpoint": "http://127.0.0.1:9113/metrics"
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv (WSL2)",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Traffic profile and targets (RPS, concurrency, payload sizes, static vs reverse proxy mix)",
+    "TLS certificate source and management (ACME method, rotation, storage paths) given nonstandard port 9443",
+    "Whether clients can use ports 9080/9443 or if a fronting load balancer/port forwarding will expose 80/443",
+    "Permission to set required sysctls at host level vs inside container (and which are namespaced)",
+    "Whether BBR is available/allowed on this kernel and if fq qdisc can be set",
+    "Container resource limits policy (cpuset, CPU shares/quota, memory limit) vs current unlimited",
+    "Desired logging strategy (stdout via Docker logging driver vs file logs under /var/log/nginx) and retention",
+    "Storage layout for cache and logs (host paths, volumes, capacity, I/O performance expectations)",
+    "Upstream services details if proxying (addresses, health checks, timeouts, retry policy, keepalive upstream)",
+    "Acceptable gzip trade-off (CPU vs bandwidth) and whether precompressed assets are available",
+    "Whether HTTP/3/QUIC is desired now or later",
+    "Operational SLOs (latency percentiles, error budgets) to guide tuning",
+    "Change control for kernel/network settings on WSL2 host (persistence across reboots)",
+    "Compliance/security requirements (TLS ciphers, tickets, session reuse policy, non-root, capabilities)",
+    "Whether worker CPU affinity should consider physical core vs hyperthread mapping order",
+    "Port 9080/9443 firewall/NAT rules on Windows host and any corporate proxy restrictions",
+    "Docker Desktop/WSL2 support for required sysctls (e.g., tcp_fastopen, default_qdisc) in compose"
+  ],
+  "risks": [
+    "WSL2 virtualization may limit network and disk throughput; high iowait currently observed may degrade performance",
+    "Ports 80/443 already in use; although nginx will use 9080/9443, future conflicts on those ports could arise",
+    "Many net.* and fs.* sysctls may be ineffective inside an unprivileged container or not namespaced; tuning might silently not apply",
+    "BBR requires kernel support and fq qdisc; mismatch or inability to set default_qdisc=fq will negate benefits",
+    "worker_rlimit_nofile=500000 will fail without matching Docker ulimits and sufficient host fs.file-max",
+    "worker_connections*workers may exceed available file descriptors leading to EMFILE and dropped connections",
+    "worker_cpu_affinity masks may not align with container cpuset; pinning without cpuset can harm scheduling",
+    "accept_mutex=off assumes reuseport is active; if reuseport isn’t effective under Docker port publishing, accept lock contention may occur",
+    "tcp_fastopen sysctl alone is insufficient; nginx listen must enable fastopen or feature won’t be used",
+    "gzip at level 5 may become a CPU bottleneck at high QPS if not offloaded or precompressed",
+    "directio with overlay/WSL2 filesystems may be unsupported or reduce performance; can disable sendfile on affected paths",
+    "Caching 2 GB without a dedicated volume risks data loss on container recreation and may strain overlay storage",
+    "Buffered access_log can lose entries on crashes; file logs require rotation or can fill disks quickly",
+    "HTTP/2/TLS on nonstandard port 9443 may be blocked by middleboxes and reduce client compatibility",
+    "Large listen/backlog values require matching kernel limits (somaxconn, tcp_max_syn_backlog) or will be capped",
+    "Docker Desktop on Windows does not support host network mode; extra NAT/userland-proxy layers can add latency",
+    "netdev_max_backlog and some NIC-level tunables are host-scoped and can’t be set from container",
+    "Mount options like noatime/nodiratime can’t be applied to Docker overlay; effect may be negligible",
+    "High keepalive_requests and 30s timeout can pin many connections/FDs and memory during spikes",
+    "Certificate/key management errors (permissions, reloads) can cause TLS startup failures",
+    "High open_file_cache limits increase memory footprint; mis-sizing can contribute to OOM under load",
+    "Port 9080/9443 exposure on Windows host requires firewall rules; misconfiguration leads to connectivity issues"
+  ],
+  "next_steps": [
+    "Create docker-compose with: image nginx:stable (or mainline), ports 9080:80 and 9443:443, restart policy, volumes for /etc/nginx, /var/cache/nginx, /var/log/nginx, and /etc/nginx/certs",
+    "Set compose resource controls: cpuset=0-11, mem_limit=6g, ulimits nofile=1000000:1000000, nproc sufficient for workers",
+    "Add compose sysctls/capabilities for networking (as permitted): net.core.somaxconn=65535, net.ipv4.tcp_max_syn_backlog=65535, net.ipv4.tcp_rmem, tcp_wmem, rmem_max, wmem_max, tcp_mtu_probing=1, tcp_fastopen=3",
+    "Apply host-level sysctls that are not namespaced: net.core.default_qdisc=fq, enable BBR and persist across reboots; verify with sysctl and lsmod",
+    "Pin container CPUs with Docker cpuset and then align nginx worker_cpu_affinity to that set; verify with taskset and /proc/self/status",
+    "Provision TLS certs/keys into /etc/nginx/certs and define ssl_certificate/ssl_certificate_key; decide ACME method (consider DNS-01 if 80/443 not available)",
+    "Implement nginx.conf with proposed tunings, ensuring listen 9080/9443 reuseport backlog=65535 fastopen=65535 and http2 on 9443",
+    "Configure logging: prefer stdout/stderr with JSON format for Docker logging driver, or mount /var/log/nginx with logrotate if file logs required",
+    "Mount dedicated volume for /var/cache/nginx with adequate space and performance; avoid overlay-only cache",
+    "Validate file descriptor limits inside container (cat /proc/self/limits) and nginx startup logs for RLIMIT_NOFILE",
+    "Smoke test and benchmark (wrk/vegeta/hey) from an external host over 9080/9443; capture p50/p95/p99 latency and throughput",
+    "Verify kernel/network settings in effect (somaxconn, backlog capping, congestion control, qdisc) using ss, sysctl, and tc",
+    "Measure CPU utilization, context switches, run queue, and IRQ soft interrupts under load; adjust worker counts/affinity if needed",
+    "Evaluate gzip CPU impact; consider lowering level or serving precompressed assets for hot paths",
+    "Review directio/sendfile behavior on your storage; restrict directio to large-file locations only if it helps",
+    "Set upstream proxy timeouts/keepalive pools if reverse proxying; test upstream failure scenarios and health checks",
+    "Harden container: run as non-root, drop NET_RAW and other unnecessary capabilities, read-only rootfs with writable tmpfs for cache/logs if feasible",
+    "Open Windows firewall for 9080/9443 and validate WSL2 port forwarding/persistence across restarts",
+    "Add monitoring: nginx stub_status or exporter, log shipping, system and container metrics with alerting",
+    "Document rollback plan and implement zero-downtime reload (nginx -t && nginx -s reload) in deployment workflow"
+  ]
+}

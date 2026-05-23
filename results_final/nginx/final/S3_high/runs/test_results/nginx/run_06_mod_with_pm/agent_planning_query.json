@@ -1,0 +1,517 @@
+{
+  "meta": {
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "os": "ubuntu",
+    "version_hint": "22.04",
+    "timestamp": "2026-04-24T02:52:42.142466Z",
+    "source_run_id": "713fd160-1e2b-4a26-aabc-f13c68fbd78d"
+  },
+  "queries": [
+    {
+      "q": "site:nginx.org keepalive_timeout keepalive_requests directive",
+      "tags": [
+        "nginx",
+        "http",
+        "performance"
+      ],
+      "must_have": [
+        "nginx",
+        "keepalive_timeout",
+        "keepalive_requests"
+      ],
+      "nice_to_have": [
+        "ngx_http_core_module",
+        "persistent connections",
+        "Ubuntu 22.04"
+      ]
+    },
+    {
+      "q": "site:nginx.org upstream keepalive directive",
+      "tags": [
+        "nginx",
+        "upstream",
+        "performance"
+      ],
+      "must_have": [
+        "upstream",
+        "keepalive",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "ngx_http_upstream_module",
+        "proxy_http_version 1.1"
+      ]
+    },
+    {
+      "q": "site:nginx.org ssl_ciphers ssl_protocols nginx configuration",
+      "tags": [
+        "nginx",
+        "tls",
+        "security",
+        "performance"
+      ],
+      "must_have": [
+        "ssl_ciphers",
+        "ssl_protocols",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "TLSv1.3",
+        "ECDHE",
+        "AES-GCM",
+        "ssl_prefer_server_ciphers"
+      ]
+    },
+    {
+      "q": "site:nginx.org nginx ECDSA RSA dual certificate configuration",
+      "tags": [
+        "nginx",
+        "tls",
+        "security"
+      ],
+      "must_have": [
+        "ECDSA",
+        "RSA",
+        "ssl_certificate"
+      ],
+      "nice_to_have": [
+        "certificate selection",
+        "ssl_certificate_key",
+        "chain"
+      ]
+    },
+    {
+      "q": "site:nginx.org ssl_session_cache ssl_session_tickets ssl_session_ticket_key",
+      "tags": [
+        "nginx",
+        "tls",
+        "security",
+        "performance"
+      ],
+      "must_have": [
+        "ssl_session_cache",
+        "ssl_session_tickets"
+      ],
+      "nice_to_have": [
+        "ssl_session_ticket_key",
+        "session resumption",
+        "ticket rotation"
+      ]
+    },
+    {
+      "q": "site:nginx.org ssl_stapling OCSP nginx",
+      "tags": [
+        "nginx",
+        "tls",
+        "security"
+      ],
+      "must_have": [
+        "ssl_stapling",
+        "OCSP",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "ssl_stapling_verify",
+        "resolver",
+        "ssl_trusted_certificate"
+      ]
+    },
+    {
+      "q": "site:nginx.org http2 listen directive nginx",
+      "tags": [
+        "nginx",
+        "http2",
+        "tls",
+        "performance"
+      ],
+      "must_have": [
+        "http2",
+        "listen",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "ngx_http_v2_module",
+        "alpn"
+      ]
+    },
+    {
+      "q": "site:nginx.org http3 QUIC configuration nginx",
+      "tags": [
+        "nginx",
+        "http3",
+        "quic",
+        "tls",
+        "performance"
+      ],
+      "must_have": [
+        "http3",
+        "QUIC",
+        "nginx"
+      ],
+      "nice_to_have": [
+        "ngx_http_v3_module",
+        "quic",
+        "udp 8443"
+      ]
+    },
+    {
+      "q": "site:nginx.org listen reuseport backlog parameter",
+      "tags": [
+        "nginx",
+        "networking",
+        "performance"
+      ],
+      "must_have": [
+        "reuseport",
+        "backlog",
+        "listen"
+      ],
+      "nice_to_have": [
+        "accept_mutex",
+        "multi_accept",
+        "somaxconn"
+      ]
+    },
+    {
+      "q": "site:nginx.org worker_processes worker_connections high load",
+      "tags": [
+        "nginx",
+        "performance",
+        "scaling"
+      ],
+      "must_have": [
+        "worker_processes",
+        "worker_connections"
+      ],
+      "nice_to_have": [
+        "worker_rlimit_nofile",
+        "events",
+        "auto"
+      ]
+    },
+    {
+      "q": "site:nginx.org sendfile tcp_nopush tcp_nodelay directives",
+      "tags": [
+        "nginx",
+        "networking",
+        "performance"
+      ],
+      "must_have": [
+        "sendfile",
+        "tcp_nopush",
+        "tcp_nodelay"
+      ],
+      "nice_to_have": [
+        "TCP_CORK",
+        "latency",
+        "throughput"
+      ]
+    },
+    {
+      "q": "site:nginx.org aio threads thread_pool nginx",
+      "tags": [
+        "nginx",
+        "filesystem",
+        "performance"
+      ],
+      "must_have": [
+        "aio",
+        "threads",
+        "thread_pool"
+      ],
+      "nice_to_have": [
+        "directio",
+        "file I/O",
+        "sendfile"
+      ]
+    },
+    {
+      "q": "site:nginx.org open_file_cache open_file_cache_valid open_file_cache_min_uses",
+      "tags": [
+        "nginx",
+        "filesystem",
+        "performance"
+      ],
+      "must_have": [
+        "open_file_cache",
+        "open_file_cache_valid"
+      ],
+      "nice_to_have": [
+        "open_file_cache_min_uses",
+        "file descriptor cache"
+      ]
+    },
+    {
+      "q": "site:nginx.org stub_status module nginx_status",
+      "tags": [
+        "nginx",
+        "observability",
+        "metrics"
+      ],
+      "must_have": [
+        "stub_status",
+        "nginx_status"
+      ],
+      "nice_to_have": [
+        "ngx_http_stub_status_module",
+        "monitoring"
+      ]
+    },
+    {
+      "q": "site:nginx.org proxy_cache keys_zone max_size inactive",
+      "tags": [
+        "nginx",
+        "caching",
+        "performance"
+      ],
+      "must_have": [
+        "proxy_cache",
+        "keys_zone"
+      ],
+      "nice_to_have": [
+        "max_size",
+        "inactive",
+        "proxy_cache_path"
+      ]
+    },
+    {
+      "q": "site:kernel.org net.core.somaxconn documentation",
+      "tags": [
+        "linux",
+        "sysctl",
+        "networking",
+        "performance"
+      ],
+      "must_have": [
+        "net.core.somaxconn"
+      ],
+      "nice_to_have": [
+        "listen backlog",
+        "queue",
+        "Ubuntu 22.04"
+      ]
+    },
+    {
+      "q": "site:kernel.org net.ipv4.tcp_max_syn_backlog documentation",
+      "tags": [
+        "linux",
+        "sysctl",
+        "networking"
+      ],
+      "must_have": [
+        "tcp_max_syn_backlog"
+      ],
+      "nice_to_have": [
+        "SYN backlog",
+        "handshake",
+        "queue"
+      ]
+    },
+    {
+      "q": "site:kernel.org net.core.netdev_max_backlog documentation",
+      "tags": [
+        "linux",
+        "sysctl",
+        "networking",
+        "performance"
+      ],
+      "must_have": [
+        "netdev_max_backlog"
+      ],
+      "nice_to_have": [
+        "packet backlog",
+        "softirq",
+        "NIC"
+      ]
+    },
+    {
+      "q": "site:kernel.org ip_local_port_range documentation",
+      "tags": [
+        "linux",
+        "sysctl",
+        "networking"
+      ],
+      "must_have": [
+        "ip_local_port_range"
+      ],
+      "nice_to_have": [
+        "ephemeral ports",
+        "TIME_WAIT"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com Compose file reference ulimits sysctls",
+      "tags": [
+        "docker",
+        "compose",
+        "limits",
+        "performance"
+      ],
+      "must_have": [
+        "ulimits",
+        "sysctls"
+      ],
+      "nice_to_have": [
+        "services",
+        "example",
+        "compose spec"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose publish UDP port example",
+      "tags": [
+        "docker",
+        "compose",
+        "networking"
+      ],
+      "must_have": [
+        "UDP",
+        "ports"
+      ],
+      "nice_to_have": [
+        "mapping",
+        "8443",
+        "http3"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose set memory limit and cpus",
+      "tags": [
+        "docker",
+        "compose",
+        "resources",
+        "performance"
+      ],
+      "must_have": [
+        "memory",
+        "cpus"
+      ],
+      "nice_to_have": [
+        "mem_limit",
+        "deploy.resources",
+        "example"
+      ]
+    },
+    {
+      "q": "site:nginx.org access_log /dev/stdout error_log stderr",
+      "tags": [
+        "nginx",
+        "logging",
+        "containers"
+      ],
+      "must_have": [
+        "access_log",
+        "/dev/stdout"
+      ],
+      "nice_to_have": [
+        "error_log",
+        "stderr",
+        "docker"
+      ]
+    },
+    {
+      "q": "site:hub.docker.com library/nginx logging stdout access_log",
+      "tags": [
+        "docker",
+        "nginx",
+        "logging"
+      ],
+      "must_have": [
+        "nginx",
+        "stdout",
+        "Docker"
+      ],
+      "nice_to_have": [
+        "access_log",
+        "error_log",
+        "official image"
+      ]
+    },
+    {
+      "q": "site:letsencrypt.org DNS-01 challenge documentation",
+      "tags": [
+        "tls",
+        "acme",
+        "certificates"
+      ],
+      "must_have": [
+        "DNS-01",
+        "challenge"
+      ],
+      "nice_to_have": [
+        "ACME",
+        "automation",
+        "wildcard"
+      ]
+    },
+    {
+      "q": "site:letsencrypt.org ALPN-01 challenge port 443 requirement",
+      "tags": [
+        "tls",
+        "acme",
+        "certificates"
+      ],
+      "must_have": [
+        "ALPN-01",
+        "443"
+      ],
+      "nice_to_have": [
+        "ACME",
+        "validation",
+        "HTTP-01"
+      ]
+    },
+    {
+      "q": "site:learn.microsoft.com WSL2 file system performance /mnt/c ext4",
+      "tags": [
+        "wsl2",
+        "storage",
+        "performance"
+      ],
+      "must_have": [
+        "WSL2",
+        "/mnt/c"
+      ],
+      "nice_to_have": [
+        "performance",
+        "I/O",
+        "ext4"
+      ]
+    },
+    {
+      "q": "site:ubuntu.com sysctl persistent settings Ubuntu 22.04 /etc/sysctl.conf",
+      "tags": [
+        "ubuntu",
+        "sysctl",
+        "configuration"
+      ],
+      "must_have": [
+        "sysctl.conf",
+        "Ubuntu"
+      ],
+      "nice_to_have": [
+        "22.04",
+        "persist",
+        "kernel parameters"
+      ]
+    },
+    {
+      "q": "site:github.com nginxinc/nginx-prometheus-exporter documentation",
+      "tags": [
+        "observability",
+        "metrics",
+        "prometheus",
+        "nginx"
+      ],
+      "must_have": [
+        "nginx-prometheus-exporter"
+      ],
+      "nice_to_have": [
+        "Prometheus",
+        "metrics endpoint",
+        "official"
+      ]
+    }
+  ]
+}

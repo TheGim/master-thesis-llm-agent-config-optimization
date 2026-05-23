@@ -1,0 +1,142 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T08:49:09.065588Z",
+    "source_run_id": "c7ddd29f-28b7-46fd-95b9-214e24178dd3"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx provides on-demand CLI tools (vpxenc/vpxdec), not a long-running service; bare-metal maximizes CPU feature usage and avoids container overhead.",
+    "prerequisites": [
+      "apt",
+      "libvpx-tools",
+      "libvpx7",
+      "libc6"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable slowest quality mode; prioritize encoder speed for high-performance."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "threads",
+        "proposed": 12,
+        "reason": "Use all available CPU threads to maximize parallelism on the 12-thread CPU."
+      },
+      {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable tiling across columns to improve parallel encode throughput."
+      },
+      {
+        "name": "rowTiling",
+        "proposed": 1,
+        "reason": "Enable tiling across rows to further increase parallelism and speed."
+      },
+      {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Disable noise reduction to reduce compute overhead for faster encodes."
+      },
+      {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Avoid multi-frame noise reduction to minimize processing time."
+      },
+      {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Keep fixed resolution to avoid resize overhead and variability."
+      },
+      {
+        "name": "constantBitrate",
+        "proposed": 0,
+        "reason": "Prefer VBR for lower encoder overhead versus CBR."
+      },
+      {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "Use single-pass encoding to maximize speed and reduce CPU time."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "vpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.log",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Exact codec target (vp8 vs vp9) and container/compatibility requirements.",
+    "Intended quality/speed tradeoff (vpxenc --cpu-used and --deadline/--good/--rt mapping for the 'bestQuality' parameter).",
+    "Whether 'columnTiling'/'rowTiling' should translate to specific --tile-columns/--tile-rows values (log2 counts) and target resolutions/frame rates.",
+    "Reason vpxenc --version failed despite binary presence (PATH, permissions, missing runtime deps, or wrong package).",
+    "Correct Debian/Ubuntu package names to use (Ubuntu 22.04 typically uses 'vpx-tools' for vpxenc/vpxdec, not 'libvpx-tools').",
+    "Input format and I/O path (y4m/raw vs ffmpeg pipe; storage location on WSL2 ext4 vs /mnt/*) which affects throughput.",
+    "Acceptability of WSL2 (Hyper-V) vs true bare-metal for peak performance and reproducibility.",
+    "Bitrate constraints (is single-pass VBR acceptable, or are caps/CBR/2-pass required?).",
+    "Tolerance for quality loss from tiles/high threading and disabled denoising.",
+    "Background services using ports 80/443/8080 and whether they are required."
+  ],
+  "risks": [
+    "Environment is WSL2 (Hyper-V), not true bare-metal; potential overhead, timer differences, and significant I/O penalties when accessing /mnt/* paths.",
+    "vpxenc --version detection failing suggests a broken or mismatched installation (e.g., missing 'vpx-tools' or library/linker issues).",
+    "Proposed parameters use non-native option names; mis-translation to vpxenc flags can degrade performance/quality or be ignored.",
+    "ARNR knobs apply to VP8; for VP9 they may have no effect—misconfiguration could yield unexpected results.",
+    "Using all 12 threads with both row/column tiling can reduce compression efficiency and may not scale for small resolutions.",
+    "Single-pass VBR can cause bitrate spikes and inconsistent quality versus 2-pass; may violate constraints.",
+    "Current system load is high (stress-ng processes); measurements will be skewed and may induce thermal throttling.",
+    "Open ports 80/443/8080 by unknown processes may indicate unwanted services consuming CPU/I/O and pose security exposure.",
+    "WSL2 cgroups are unlimited; an aggressive encode could starve other workloads on the host.",
+    "Storing inputs/outputs on Windows-mounted paths (/mnt/c, etc.) severely degrades throughput under WSL2."
+  ],
+  "next_steps": [
+    "Validate installation: sudo apt-get update && sudo apt-get install -y vpx-tools libvpx7; then run: which vpxenc && vpxenc --version",
+    "If detect still fails: ldd \"$(which vpxenc)\"; strace -f -o vpxenc.strace vpxenc --version; fix missing libs or path issues.",
+    "Confirm codec and map parameters to real flags; example for VP9: --codec=vp9 --good --cpu-used=<tune> --threads=12 --tile-columns=<log2> --tile-rows=<log2>.",
+    "Decide target 'cpu-used' and deadline mode (good vs rt) through quick A/B tests (fps, bitrate, PSNR/SSIM) to lock the quality/speed target.",
+    "Tune tiles/threading per resolution: start with --tile-columns=2 --tile-rows=1 for 1080p+; adjust based on scaling; avoid excessive tiles for sub-1080p.",
+    "If targeting VP9, drop ARNR knobs; if VP8, set --arnr-strength=0 --arnr-maxframes=0 explicitly.",
+    "Benchmark with a quiet system: stop stress/background jobs; run with nice/ionice and optionally taskset to isolate cores; monitor temps.",
+    "Keep I/O on the WSL2 Linux filesystem (e.g., /home) and avoid /mnt/*; use tmpfs for intermediates if needed.",
+    "Verify bitrate policy: if constraints exist, test 2-pass VBR (or CBR) and compare encode time vs compliance.",
+    "Investigate open ports: sudo ss -lntp | grep -E ':80|:443|:8080' and stop/disable unneeded services to reduce contention.",
+    "Decide on environment: if maximum performance/reproducibility is required, move to native Linux or a non-WSL hypervisor with pinned CPU/NUMA.",
+    "Record baseline: capture vpxenc command, input characteristics, fps, CPU%, and output metrics; iterate tile/thread/cpu-used settings for the 12-thread target."
+  ]
+}

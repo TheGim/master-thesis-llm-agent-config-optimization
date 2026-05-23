@@ -1,0 +1,297 @@
+{
+  "meta": {
+    "run_id": "cfa4f3d7-4687-430a-a996-35a35441bb66",
+    "timestamp": "2026-04-21T11:20:19.415945Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/libvpx/run_02_mod_no_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/libvpx/run_02_mod_no_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "--codec": {
+      "name": "--codec",
+      "category": "critical",
+      "plan_entry": {
+        "name": "--codec",
+        "proposed": "vp9",
+        "reason": "Enables VP9 encoder features (row-mt, tiles) for better parallelism and speed."
+      },
+      "queries": [
+        "site:manpages.ubuntu.com vpxenc --codec=vp9 y4m example"
+      ],
+      "summary": {
+        "name": "--codec",
+        "category": "critical",
+        "summary": "Selects the libvpx video codec (e.g., vp8 or vp9). It determines available encoder tools, parallelism, compression efficiency, and ultimately speed/quality trade-offs. Choosing VP9 unlocks row-based multithreading, tiles, and advanced tools that can improve throughput on multi-core systems and deliver better quality at a given bitrate.",
+        "guidance": "For high-performance server encodes, set --codec=vp9 (ffmpeg equivalent: -c:v libvpx-vp9). Pair it with parallelism options to maximize core usage and reduce wall-clock time: enable row-based multithreading and tiles (e.g., --row-mt=1, --tile-columns set to match available cores, optionally --tile-rows>0) and set --threads to available CPU threads. Use a faster speed preset via --cpu-used (vpxenc) or -cpu-used (ffmpeg) to trade some efficiency for throughput. For 10‑bit content use an appropriate profile (e.g., profile 2) and matching pixel format. Avoid vp8-only options (such as token-parts) when using VP9. If you need maximum per-core speed and broader legacy compatibility, consider vp8 instead.",
+        "risks": [
+          "VP9 encodes are typically heavier per-core than VP8; if under-threaded, jobs may be slower and consume more CPU/energy.",
+          "Older devices/players without VP9 support may fail to decode or fall back to software decode (higher client-side power use).",
+          "Codec-specific flags: vp8-only options may be rejected or ignored with --codec=vp9, leading to errors or suboptimal results.",
+          "Improper tile/row-mt/thread settings can hurt performance or quality (too many tiny tiles can reduce compression efficiency).",
+          "Container/pixel-format mismatches (e.g., 10‑bit without proper profile or unsupported container) can cause failures."
+        ],
+        "confidence": "high"
+      }
+    },
+    "--threads": {
+      "name": "--threads",
+      "category": "critical",
+      "plan_entry": {
+        "name": "--threads",
+        "proposed": 12,
+        "reason": "Matches the 12 logical CPUs to maximize parallel work."
+      },
+      "queries": [
+        "site:manpages.ubuntu.com vpxenc(1) jammy tile-columns row-mt cpu-used",
+        "site:wiki.webmproject.org VP9 encoding guide tiles threads row-mt",
+        "site:wiki.webmproject.org VP9 tiles guidance tile-columns tile-rows performance",
+        "VP9 threading guidance vpxenc --threads row-mt tiles performance",
+        "site:trac.ffmpeg.org wiki Encode/VP9 libvpx-vp9 tiles threads cpu-used"
+      ],
+      "summary": {
+        "name": "--threads",
+        "category": "critical",
+        "summary": "Sets the number of worker threads the libvpx encoder/decoder uses. More threads increase parallelism and throughput; actual scaling depends on codec features (VP8 row-based MT; VP9 row-mt and tiles).",
+        "guidance": "- For high-performance runs on a dedicated host, start at the number of physical cores; if VP9 row-mt is enabled (and tiles are used), using up to the number of logical CPUs can help. Benchmark to confirm.\n- VP8: scaling is primarily row-based and the entropy stage is single-threaded unless --token-parts>0; practical recommendation is real cores minus one (leave a core for the OS) to avoid contention.\n- VP9: always enable --row-mt=1; add --tile-columns (and optionally tile rows) to expose parallelism, then set --threads to the available CPU parallelism. Without tiles/row-mt, high thread counts won’t be utilized.\n- For a 12‑logical‑CPU system, 11–12 is reasonable for a dedicated encode. If the system is shared or thermally constrained, use physical cores or physical cores−1.\n- Watch for diminishing returns from oversubscription; prefer matching threads to effective parallel units (rows × tiles).\n- For stability/energy: avoid excessive threads on long encodes; fewer well-utilized threads reduce memory bandwidth pressure, power, and throttling.",
+        "risks": [
+          "Non-deterministic outputs when threads > 1 (repeat encodes may differ).",
+          "Oversubscription can hurt performance due to context switching and cache contention.",
+          "High thread counts increase power use and heat, risking thermal throttling.",
+          "Memory bandwidth pressure can slow both the encoder and other system workloads.",
+          "VP8: limited scaling without --token-parts; high --threads may yield little benefit.",
+          "VP9: poor tile/row configuration limits usable parallelism, wasting threads."
+        ],
+        "confidence": "high"
+      }
+    },
+    "--row-mt": {
+      "name": "--row-mt",
+      "category": "critical",
+      "plan_entry": {
+        "name": "--row-mt",
+        "proposed": 1,
+        "reason": "Enables row-based multi-threading to better utilize many threads."
+      },
+      "queries": [
+        "site:manpages.ubuntu.com vpxenc(1) jammy tile-columns row-mt cpu-used",
+        "site:wiki.webmproject.org VP9 encoding guide tiles threads row-mt",
+        "site:chromium.googlesource.com libvpx configure options --enable-avx2 --enable-runtime-cpu-detect",
+        "libvpx row-based multi-threading documentation row-mt VP9",
+        "vpxenc --version output documentation features row-mt avx2",
+        "VP9 threading guidance vpxenc --threads row-mt tiles performance",
+        "site:trac.ffmpeg.org wiki Encode/VP9 libvpx-vp9 tiles threads cpu-used",
+        "site:chromium.googlesource.com libvpx release notes 1.11 row-mt performance"
+      ],
+      "summary": {
+        "name": "--row-mt",
+        "category": "critical",
+        "summary": "Enables row-based multi-threading in libvpx-vp9, allowing multiple superblock rows to be encoded in parallel. Typically disabled by default. When enabled, it substantially increases CPU utilization and throughput with negligible impact on coding efficiency.",
+        "guidance": "Enable for high-performance workloads: set --row-mt=1 (or -row-mt 1 in FFmpeg). Combine with a sensible --threads value (≈ number of physical cores) and prefer more tile-columns than tile-rows to maximize parallelism. Keep --tile-rows low or default; tile columns scale better, and row-mt complements them. For reproducible outputs, avoid multi-threading or disable row-mt. On small resolutions or constrained systems, benchmark: overhead can outweigh gains. For energy efficiency on shared or thermally limited hosts, cap threads to prevent throttling while still benefiting from row-mt’s improved per-thread efficiency.",
+        "risks": [
+          "Non-deterministic outputs across runs when using multiple threads.",
+          "Overhead may reduce or negate speedups on low resolutions or very low thread counts.",
+          "Higher instantaneous CPU usage can increase power draw and thermal throttling risk.",
+          "Suboptimal tile configuration (too few columns or too many rows) can limit gains.",
+          "Older libvpx builds may lack full support or exhibit bugs with row-based threading."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "--tile-columns": {
+      "name": "--tile-columns",
+      "category": "critical",
+      "plan_entry": {
+        "name": "--tile-columns",
+        "proposed": 4,
+        "reason": "Creates 16 tile columns (2^4) to keep threads busy and increase throughput."
+      },
+      "queries": [
+        "site:manpages.ubuntu.com vpxenc(1) jammy tile-columns row-mt cpu-used",
+        "site:wiki.webmproject.org VP9 encoding guide tiles threads row-mt",
+        "site:wiki.webmproject.org VP9 tiles guidance tile-columns tile-rows performance"
+      ],
+      "summary": {
+        "name": "--tile-columns",
+        "category": "critical",
+        "summary": "Sets the number of VP9 tile columns as a power-of-two exponent (value N yields 2^N columns). More columns improve parallelism for encode/decode but reduce compression efficiency.",
+        "guidance": "- Treat the value as log2(columns). Choose the maximum allowed by resolution without oversubscription: exponent <= floor(log2(frame_width/256)). Examples: 1080p/720p → 2 (4 cols), 1440p/4K → 3 (8 cols), 8K → 4 (16 cols).\n- For high-performance throughput, set the exponent near this max and pair with --row-mt=1 and --threads≈min(cores, tiles×rows) to keep cores busy without excessive context switching.\n- Keep --tile-rows low (often 0) and always less than or equal to tile-columns; columns scale better than rows.\n- Expect a small efficiency loss as columns increase; validate with short test encodes. If quality/bitrate regress too much, step down one exponent.\n- Note: If you set a value higher than allowed by resolution, libvpx will clamp to the maximum silently; verify actual tiling in logs.",
+        "risks": [
+          "Lower coding efficiency and potential visual artifacts at tile boundaries, especially at low bitrates.",
+          "Overly high column count can oversubscribe the CPU (more threads than cores), causing cache thrash and reduced net performance.",
+          "Value is an exponent; misinterpreting it as a count can under/over-tile and harm performance.",
+          "Setting above the resolution limit is silently clamped, leading to unexpected throughput versus plan.",
+          "Higher tile counts increase decoder parallel load and energy use on clients."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "--cpu-used": {
+      "name": "--cpu-used",
+      "category": "critical",
+      "plan_entry": {
+        "name": "--cpu-used",
+        "proposed": 5,
+        "reason": "Fastest commonly supported speed setting in 'good' mode; big speed gain vs lower values."
+      },
+      "queries": [
+        "site:manpages.ubuntu.com vpxenc(1) jammy tile-columns row-mt cpu-used",
+        "site:wiki.webmproject.org VP9 encoding guide tiles threads row-mt",
+        "site:chromium.googlesource.com libvpx configure options --enable-avx2 --enable-runtime-cpu-detect",
+        "site:trac.ffmpeg.org wiki Encode/VP9 libvpx-vp9 tiles threads cpu-used",
+        "site:wiki.webmproject.org vpxenc speed presets cpu-used good best realtime",
+        "site:chromium.googlesource.com libvpx runtime cpu detect rtcd avx2 documentation"
+      ],
+      "summary": {
+        "name": "--cpu-used",
+        "category": "critical",
+        "summary": "Controls the speed vs. compression-efficiency trade-off of libvpx encoders. Higher values make encoding faster by simplifying searches and disabling costly tools, at the expense of larger bitrates and/or lower quality. In VP9 \"good\" mode, values around 0–5 are typical; 5 is the fastest commonly used preset.",
+        "guidance": "For high-performance VP9 VOD in \"good\" mode, start with --cpu-used=5 to maximize throughput, then validate quality/bitrate on representative clips; if bitrate or quality are unacceptable, step down to 3–4. Combine with parallelism features to realize the speed gain: enable row-based MT (e.g., -row-mt 1), set --threads close to physical cores, and prefer more tile-columns than tile-rows for better scaling. Keep other efficiency features (e.g., lag-in-frames, alt-ref/TPL where applicable) enabled to offset quality loss from higher speed. Measure end-to-end effects: at a fixed quality (CRF), higher --cpu-used will increase bitrate; at a fixed bitrate, it will reduce quality. For environments requiring reproducibility, note that multi-threading can make outputs non-deterministic. For real-time use cases, use the real-time deadline and an appropriate (often higher) cpu-used range instead of the \"good\" mode presets.",
+        "risks": [
+          "Lower visual quality and/or higher bitrate at the same quality target, especially on high-motion or high-detail content",
+          "Potential rate control overshoot/undershoot at aggressive speeds, causing variability in delivered quality",
+          "Larger files can increase downstream bandwidth, storage cost, and decoder energy consumption despite faster encode",
+          "Content-dependent artifacts (blocking/ringing) may become more noticeable at higher speed settings",
+          "Non-deterministic outputs when combined with multi-threading (difficult for exact reproducibility)"
+        ],
+        "confidence": "medium"
+      }
+    },
+    "--deadline": {
+      "name": "--deadline",
+      "category": "critical",
+      "plan_entry": {
+        "name": "--deadline",
+        "proposed": "good",
+        "reason": "Selects 'good' (speed-focused) mode suitable for high-throughput encoding."
+      },
+      "queries": [
+        "site:manpages.ubuntu.com vpxenc(1) jammy tile-columns row-mt cpu-used",
+        "site:wiki.webmproject.org vpxenc speed presets cpu-used good best realtime"
+      ],
+      "summary": {
+        "name": "--deadline",
+        "category": "critical",
+        "summary": "Selects the encoder speed/quality/latency mode (good, best, realtime). \"good\" favors high throughput with solid quality, \"best\" maximizes compression efficiency at much higher CPU cost, and \"realtime\" minimizes latency for live use at the expense of quality/efficiency.",
+        "guidance": "For high-performance VOD pipelines, use --deadline=good and pair with an appropriate --cpu-used (e.g., 2–5), row-mt, and tiles to scale across cores while keeping lag-in-frames/alt-ref enabled for efficiency. Use --deadline=realtime only for low-latency/live scenarios; combine with low lag-in-frames (often 0) and be prepared to reduce resolution/bitrate or raise --cpu-used to consistently meet frame deadlines. Use --deadline=best only when encode time and energy are non-issues and maximum compression is required; keep --cpu-used low and allow higher lag-in-frames. In FFmpeg, this maps to -quality {good|best|realtime}. Avoid mixing synonyms (e.g., --good with --deadline) to prevent accidental overrides, and validate throughput/quality on representative content.",
+        "risks": [
+          "Using realtime unintentionally can disable or limit tools like alt-ref/lag-in-frames, causing significant quality loss and bitrate spikes.",
+          "Choosing best may drastically increase CPU time, wall-clock encode duration, and energy consumption, risking missed SLAs or thermal throttling.",
+          "Conflicting flags (e.g., specifying both --deadline and --good/--best or mixing with FFmpeg -quality) can lead to unexpected effective settings.",
+          "Mismatch with lag-in-frames and GOP settings can cause unpredictable latency in live pipelines or buffer growth.",
+          "Setting good without adequately tuning --cpu-used/threads may still fail throughput targets on limited CPUs."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "--passes": {
+      "name": "--passes",
+      "category": "critical",
+      "plan_entry": {
+        "name": "--passes",
+        "proposed": 1,
+        "reason": "Single-pass encoding for maximum speed."
+      },
+      "queries": [
+        "vpxenc two-pass encoding examples --passes --pass stats file"
+      ],
+      "summary": {
+        "name": "--passes",
+        "category": "critical",
+        "summary": "Sets the number of encoding passes (1 or 2). One-pass is fastest and lowest latency; two-pass adds a first analytical pass to improve rate control and quality at a target bitrate, at the cost of time/CPU.",
+        "guidance": "For high-performance/real-time pipelines, use --passes=1 to maximize throughput and minimize latency and energy per frame; pair with --rt/--deadline=rt and appropriate --cpu-used. For offline/VOD with strict bitrate or quality targets, consider --passes=2; optionally set --fpf for the stats file and ensure identical encode settings across both passes. Two-pass is sequential and roughly doubles processing time; place stats on fast local storage to avoid I/O bottlenecks. Avoid two-pass for live streaming, where the required lookahead and extra pass add unacceptable latency.",
+        "risks": [
+          "One-pass may miss bitrate targets (overshoot/undershoot), causing quality instability or buffer violations in CBR.",
+          "Two-pass significantly increases total encode time and CPU usage, reducing throughput and raising energy consumption for the job.",
+          "Using two-pass in low-latency/live scenarios adds unacceptable latency and can break real-time constraints.",
+          "Mismatched settings between first and second pass invalidate stats and degrade rate control/quality.",
+          "Stats file I/O on slow or remote storage can bottleneck the encoder and hurt performance."
+        ],
+        "confidence": "high"
+      }
+    },
+    "--tile-rows": {
+      "name": "--tile-rows",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "--tile-rows",
+        "proposed": 0,
+        "reason": "Avoid extra tile-row overhead; rely on row-mt for intra-tile parallelism."
+      },
+      "queries": [
+        "site:manpages.ubuntu.com vpxenc(1) jammy tile-columns row-mt cpu-used",
+        "site:wiki.webmproject.org VP9 encoding guide tiles threads row-mt",
+        "site:wiki.webmproject.org VP9 tiles guidance tile-columns tile-rows performance"
+      ],
+      "summary": {
+        "name": "--tile-rows",
+        "category": "recommended",
+        "summary": "Sets the (log2) number of horizontal tile rows in VP9 encodes. Tiling can improve parallel decode/encode throughput, but tile rows scale worse than tile columns and reduce coding efficiency. Leaving --tile-rows at 0 (default) generally yields the best compression efficiency; prefer row-mt and tile-columns for parallelism.",
+        "guidance": "- For high-performance libvpx-vp9 encodes, keep --tile-rows=0 and rely on --row-mt=1 plus --tile-columns for core scaling.\n- If additional parallelism is still needed (e.g., very high resolutions or strict latency targets), start with --tile-rows=1 and ensure tile-columns is equal or higher; always keep columns ≥ rows.\n- Test throughput and RD performance when enabling rows; rows add overhead and typically help less than columns for encoder threading.\n- For energy efficiency and predictable performance, avoid unnecessary tile rows; adding rows can increase per-tile entropy resets and cache/memory pressure, raising CPU time if not actually increasing parallel utilization.\n- Be aware the value is log2(number of rows) and may be clamped by frame height; validate the effective tiling in logs.",
+        "risks": [
+          "Lower compression efficiency (more tiles break prediction, increasing bitrate or reducing quality).",
+          "Added per-tile overhead can increase CPU time and energy use if parallelism gains are not realized.",
+          "Weak scaling for encoder threading compared to tile-columns or row-mt; may not improve throughput.",
+          "Hardware decoder limits or performance cliffs with excessive tile rows.",
+          "Potential rate-control instability or visible artifacts near tile boundaries under stress.",
+          "Value is log2; high settings may be clamped by resolution, leading to unexpected effective tiling."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "--auto-alt-ref": {
+      "name": "--auto-alt-ref",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "--auto-alt-ref",
+        "proposed": 0,
+        "reason": "Disables alt-ref frames to reduce lookahead and speed up encoding."
+      },
+      "queries": [
+        "site:wiki.webmproject.org real-time VP9 CBR encoding guide vpxenc",
+        "site:manpages.ubuntu.com vpxenc auto-alt-ref lag-in-frames documentation"
+      ],
+      "summary": {
+        "name": "--auto-alt-ref",
+        "category": "recommended",
+        "summary": "Controls automatic generation of alternate reference (alt-ref) frames for VP9. Alt-ref frames are temporally filtered, often invisible references that improve compression efficiency at the cost of lookahead, latency, and CPU/memory use. Typical values: 0 disables; 1–6 enable with increasing aggressiveness (6 commonly used for best efficiency). Requires lag-in-frames > 0 to be effective.",
+        "guidance": "For high-performance/low-latency or maximum throughput, set 0 to disable alt-ref; also reduce --lag-in-frames (e.g., 0–5) and omit ARNR settings to minimize lookahead and energy use. Expect faster encodes but lower compression efficiency. For VOD/offline quality, enable and use higher values (e.g., 6) with --lag-in-frames ~15–25; pair with --arnr-maxframes (e.g., 7) and --arnr-strength (e.g., 4), and keep row-mt/tiles enabled. Benefit scales with available lookahead and is larger in 2-pass encodes. Note: Effect is limited or null when lag-in-frames is small; enabling increases latency and memory footprint.",
+        "risks": [
+          "Disabling alt-ref can reduce compression efficiency significantly, yielding larger bitrates or lower quality at a given bitrate.",
+          "Enabling increases encode latency (due to lookahead), CPU time, memory usage, and energy consumption.",
+          "High settings with insufficient --lag-in-frames may have little to no effect, leading to misleading expectations.",
+          "May destabilize rate control if disabled under strict CBR/VBV, causing more quality/bitrate oscillation.",
+          "On very constrained systems, enabling can cause thermal throttling or timeouts due to heavier computation."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "--lag-in-frames": {
+      "name": "--lag-in-frames",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "--lag-in-frames",
+        "proposed": 0,
+        "reason": "Eliminates lookahead to minimize latency and CPU work."
+      },
+      "queries": [
+        "site:wiki.webmproject.org real-time VP9 CBR encoding guide vpxenc",
+        "site:manpages.ubuntu.com vpxenc auto-alt-ref lag-in-frames documentation"
+      ],
+      "summary": {
+        "name": "--lag-in-frames",
+        "category": "recommended",
+        "summary": "Sets the encoder lookahead (number of frames buffered for analysis). Higher values improve rate control, alt-ref/TPL decisions, and compression efficiency but increase latency, CPU, and memory. A value of 0 disables lookahead for minimum latency and lower CPU.",
+        "guidance": "For high-performance/low-latency or real-time use, set --lag-in-frames=0 to remove lookahead and reduce CPU and end-to-end delay; this also effectively disables alt-ref/TPL/ARNR features. For throughput-focused but non-interactive encoding, use a small non-zero value (e.g., 8–16) to retain some compression gains with moderate overhead. For highest quality VOD, the default (~25) is typical. Note: alt-ref/ARNR and TPL modeling require lag>0 to be effective; pairing lag=0 with --auto-alt-ref and --enable-tpl yields no benefit and wastes cycles. Larger values linearly increase memory footprint and latency; test with your target frame rate and buffer budgets. In 2-pass encodes, some lookahead still improves local decisions despite global pass stats.",
+        "risks": [
+          "Setting 0 significantly reduces compression efficiency and may require more bitrate for the same quality (or yields lower quality at the same bitrate).",
+          "Disables alt-ref/TPL/ARNR, which can increase flicker/noise and reduce temporal stability.",
+          "Less accurate scene-change/GOP decisions can cause bitrate spikes and less stable CBR/VBV behavior.",
+          "Higher values increase end-to-end latency and memory usage, and can raise CPU load and power consumption.",
+          "Non-zero lag may violate strict latency budgets in live/interactive workflows."
+        ],
+        "confidence": "low"
+      }
+    }
+  }
+}

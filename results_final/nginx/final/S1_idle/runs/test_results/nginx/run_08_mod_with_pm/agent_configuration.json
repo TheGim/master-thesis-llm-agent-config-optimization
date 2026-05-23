@@ -1,0 +1,158 @@
+{
+  "meta": {
+    "run_id": "6ac4b31b-6e8d-49ab-8ab1-0a75b99ec378",
+    "timestamp": "2026-04-23T10:10:32.752420Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "Nginx is a long-running web service and Docker is available; docker-compose matches the plan, avoids system package conflicts, and allows flexible port mapping since 80/443 are already in use.",
+    "tool_type": "service"
+  },
+  "parameters": [
+    {
+      "name": "keepalive",
+      "category": "critical",
+      "value": "32 pool, 15s timeout, 1000 requests",
+      "location": "/etc/nginx/conf.d/https.conf",
+      "format": "upstream backend {\n    server app:8080;\n    keepalive 32;\n    keepalive_timeout 15s;\n    keepalive_requests 1000;\n}\n# In the HTTPS server (proxying to backend)\nproxy_http_version 1.1;\nproxy_set_header Connection \"\";\nproxy_ssl_session_reuse on;"
+    },
+    {
+      "name": "tls",
+      "category": "recommended",
+      "value": "on (listen 8443, TLSv1.3+1.2, HTTP/2)",
+      "location": "/etc/nginx/conf.d/https.conf",
+      "format": "listen 0.0.0.0:8443 ssl http2 reuseport backlog=8192;\nssl_protocols TLSv1.3 TLSv1.2;\nssl_session_cache shared:SSL:50m;\nssl_session_timeout 10m;\nssl_stapling on;\nssl_stapling_verify on;\nssl_trusted_certificate /etc/nginx/certs/ca_bundle.crt;\nresolver 1.1.1.1 1.0.0.1 valid=300s ipv6=off;"
+    },
+    {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "value": "ECDSA primary with RSA fallback",
+      "location": "/etc/nginx/conf.d/https.conf",
+      "format": "ssl_certificate /etc/nginx/certs/server_ecdsa.crt;\nssl_certificate_key /etc/nginx/certs/server_ecdsa.key;\nssl_certificate /etc/nginx/certs/server_rsa.crt;\nssl_certificate_key /etc/nginx/certs/server_rsa.key;\nssl_ecdh_curve X25519:P-256;"
+    },
+    {
+      "name": "processCount",
+      "category": "recommended",
+      "value": "auto",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_processes auto;"
+    },
+    {
+      "name": "multiAccept",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "events on;"
+    },
+    {
+      "name": "sendfile",
+      "category": "recommended",
+      "value": "on (max_chunk 2m)",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "sendfile off;"
+    },
+    {
+      "name": "tcpNoDelay",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "tcp_nodelay on;"
+    },
+    {
+      "name": "tcpNoPush",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "tcp_nopush on;"
+    },
+    {
+      "name": "serverCache",
+      "category": "recommended",
+      "value": "keys_zone=cache:128m max_size=3g inactive=1h min_free=256m",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "proxy_cache_path keys_zone=cache:128m max_size=3g inactive=1h min_free=256m;"
+    },
+    {
+      "name": "compression",
+      "category": "recommended",
+      "value": "gzip on (level 2, min_length 1024)",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "gzip gzip on (level 2, min_length 1024);"
+    },
+    {
+      "name": "aesTls",
+      "category": "recommended",
+      "value": "AES-GCM preferred; CHACHA20-POLY1305 fallback",
+      "location": "/etc/nginx/conf.d/https.conf",
+      "format": "ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;\nssl_prefer_server_ciphers on;"
+    }
+  ],
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\nservices:\n  nginx:\n    image: nginx:stable\n    container_name: nginx\n    restart: unless-stopped\n    ports:\n      - \"80:80\"          # HTTP benchmark endpoint\n      - \"8443:8443\"      # HTTPS with TLS and HTTP/2\n    volumes:\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n      - ./https.conf:/etc/nginx/conf.d/https.conf:ro\n      - ./certs:/etc/nginx/certs:ro\n    environment:\n      NGINX_ENTRYPOINT_QUIET_LOGS: \"1\"\n  # Provide DNS entry for upstream \"app\" referenced in nginx upstream block\n  app:\n    image: hashicorp/http-echo:0.2.3\n    container_name: app\n    command: [\"-text=OK\", \"-listen=:8080\"]\n    expose:\n      - \"8080\"\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/nginx.conf",
+      "content": "#\n# NGINX tuned configuration for Docker (standalone)\n# Base: official NGINX image default with performance parameters applied\n#\n\nuser  nginx;\nworker_processes  auto;  # auto-detects available CPUs\n\nerror_log  /var/log/nginx/error.log;\npid        /run/nginx.pid;\n\n# Increase RLIMIT_NOFILE to support many concurrent connections\nworker_rlimit_nofile 131072;\n# Pin workers to CPUs (12 logical CPUs on this system)\nworker_cpu_affinity auto;\n\n\nevents on\n    # High-concurrency tuning\n    worker_connections  8192;\n    use epoll;            # Linux-specific scalable event method\n    accept_mutex off;     # Favor lower latency\n    multi_accept on;      # Accept as many connections as possible\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    # Access log with buffering (reduced I/O)\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n    access_log  /var/log/nginx/access.log  main buffer=64k flush=1s;\n\n    # Core I/O and connection handling\n    sendfile        off;\n    tcp_nopush      on;\n    tcp_nodelay     on;\n\n    keepalive_timeout  65;\n    keepalive_requests 10000;\n\n    # Caching path (mounted to a named volume for persistence)\n    proxy_cache_path keys_zone=cache:128m max_size=3g inactive=1h min_free=256m;\n\n    # TLS session/crypto tuning (kept for potential HTTPS usage)\n    ssl_session_cache   shared:SSL:128m;\n    ssl_session_timeout 1d;\n    ssl_session_tickets on;\n    ssl_buffer_size     4k;\n    ssl_ecdh_curve      X25519:prime256v1;\n\n    # HTTP/2 tuning (applies if HTTP/2 is enabled on any listener)\n    http2_max_concurrent_streams 512;\n\n    # Async I/O and file delivery\n    aio                threads;\n    aio_write          on;\n    directio           4m;\n    sendfile_max_chunk 1m;\n\n    # Open file cache\n    open_file_cache           max=200000 inactive=60s;\n    open_file_cache_valid     120s;\n    open_file_cache_min_uses  2;\n\n    # Logging and robustness\n    reset_timedout_connection on;\n    server_tokens off;\n    large_client_header_buffers 8 32k;\n\n    # Gzip compression\n    gzip gzip on (level 2, min_length 1024);\n    gzip_comp_level 6;\n    gzip_types text/plain text/css application/javascript application/json application/xml image/svg+xml;\n\n    # Server definitions\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/https.conf",
+      "content": "# Upstream with keepalive pool (not used by \"/\" which serves static content)\nupstream backend {\n    server app:8080;\n    keepalive 32;                # Tuned: keepalive pool size\n    keepalive_timeout 15s;       # Tuned: upstream keepalive timeout\n    keepalive_requests 1000;     # Tuned: upstream keepalive requests\n}\n\n# HTTPS server (TLS + HTTP/2); serves static content for benchmark compatibility\nserver {\n    listen 0.0.0.0:8443 ssl http2 reuseport backlog=8192;  # Tuned: tls listen 8443 with http2\n    server_name localhost;\n\n    # TLS protocols and sessions\n    ssl_protocols TLSv1.3 TLSv1.2;                                        # Tuned: TLS 1.3 + 1.2\n    ssl_session_cache shared:SSL:50m;\n    ssl_session_timeout 10m;\n\n    # OCSP stapling (self-signed certs won't staple but directives are present as requested)\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    ssl_trusted_certificate /etc/nginx/certs/ca_bundle.crt;\n\n    # Certificates: ECDSA primary with RSA fallback\n    ssl_certificate /etc/nginx/certs/server_ecdsa.crt;     # Tuned: ECDSA cert\n    ssl_certificate_key /etc/nginx/certs/server_ecdsa.key;\n    ssl_certificate /etc/nginx/certs/server_rsa.crt;       # Tuned: RSA fallback cert\n    ssl_certificate_key /etc/nginx/certs/server_rsa.key;\n    ssl_ecdh_curve X25519:P-256;                            # Tuned: curves\n\n    # Cipher preference (TLS1.2 ciphers; TLS1.3 ciphers are implicit)\n    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;  # Tuned: AES-GCM preferred; CHACHA20 fallback\n    ssl_prefer_server_ciphers on;\n\n    # Name resolution for any dynamic upstream/proxy usage\n    resolver 1.1.1.1 1.0.0.1 valid=300s ipv6=off;\n\n    # Proxy defaults for HTTPS origin traffic (not applied to \"/\")\n    proxy_http_version 1.1;\n    proxy_set_header Connection \"\";\n    proxy_ssl_session_reuse on;\n\n    # Benchmark-friendly static content on \"/\"\n    root /usr/share/nginx/html;\n    index index.html index.htm;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/certs/server_ecdsa.key",
+      "content": "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIIBOGEz5bJBxZXuJ7aKF5d/Nf6VKnwM9wQkQtLSHY15GoAoGCCqGSM49\nAwEHoUQDQgAE2roIhxbgrDu50LDF6QcW9F26VGlTqAOvJg9ZzDvpcsd5Sg+KItSV\nRHCiVu6/MPyWRTDZE0iUeFgSDtwMoSNhVA==\n-----END EC PRIVATE KEY-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/certs/server_ecdsa.crt",
+      "content": "-----BEGIN CERTIFICATE-----\nMIIBmjCCAT+gAwIBAgIUNCbSUfdzGYIhHYrkzR4IKGHwC70wCgYIKoZIzj0EAwIw\nFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDQyMzEwMTQzN1oXDTI4MDcyNjEw\nMTQzN1owFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZIzj0D\nAQcDQgAE2roIhxbgrDu50LDF6QcW9F26VGlTqAOvJg9ZzDvpcsd5Sg+KItSVRHCi\nVu6/MPyWRTDZE0iUeFgSDtwMoSNhVKNvMG0wHQYDVR0OBBYEFJhARXfg7jiVy0jE\nLAnJMa1Cd79zMB8GA1UdIwQYMBaAFJhARXfg7jiVy0jELAnJMa1Cd79zMA8GA1Ud\nEwEB/wQFMAMBAf8wGgYDVR0RBBMwEYIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49\nBAMCA0kAMEYCIQD20xvtxmzCN03QsBFlDjQNo9UddeGowYPHF4n7UUB9FQIhAMKt\nGiREXYrJY3fWhZ7ufNRSOQDsmMF8gJW4SMGbhMUm\n-----END CERTIFICATE-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/certs/server_rsa.key",
+      "content": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDNyL/JbTLTAp7/\nMEkkleD/xHy5I+UM1E9+eVaqvrI7EXAaW2kMfYzf1tSQE1MaG7IgXBZyl3W03psA\nNPAUxiaBbEgOHHJqhH3TzFvAbO3PbRiWWjph4tzvmqbLRyuYriRIjFLfhEmRIooJ\nXDC5E3w+R6TnIi8n4WkvZUYR0ZlHg8H+IyiRnkR0ZUOTK+gi0LWDv6+0Rc8noKjs\n0LQT60yZC1ZFFeQfAH0w7/86Eg3Dm1vFBVINr5pdI9ZRyqukf9RIgD2ik8wQrUSi\nQ4jAmcprFp+a6wDU94j+kTGDOpk2jWQJBvjVr4/b1M2And5qBq73jL5WIdW5BalH\nD0kHyugZAgMBAAECggEAHY1EOYV0hIf+VFBXWKkrcB+D98R3WsHMjrGXKBsNllz5\nN9fDvLb0+Zos2WnlB71NdccztA4bKbfEE6IGjj0sf26Q5HHiXnibZ0SUMoySFDUr\nEEBx3OfK6Z/QbyXP1XPAoyh/qDijpfOLVi/GkXWCZKE+RbELi5Mb22IUT2/Frtaz\njJwVJhT7sfpG4QMEUYuoOCbEUL4yYH4znyS6xh0Tle/yaQIEme/7GQ+HhBmLxIoT\nORtdx/MkRzNPdInRp5Y4iVAhV8UmKOUZG51dm0/cWA8/IJnNd1HxU2EX/xk46ZK9\nNnZi/fuSJcVwn6TUdSNDHzLrP1pA3yxTQjuM3nLWOQKBgQDZ4a5EqcPaLZeVvysq\n0LRNtReGxa+QXZM0C6Bhx+E93UlKZ+Ygf6nyyWXGLjqrrtJM7M6scblOOnY+m/Tf\naHhLE711XW30R/KDkqVoZGdMXbn3pSm2a68gtcjdFk041w4tYY9OqV2siuqRPNDm\nXBilsYPQ89jaqirXJvQnmKi6ZQKBgQDxyUJtAbQ0QcWlJKtqVFsOJSfa0yCcv8g6\nPS+P5b3EgI38/IYYri/7i37yL0u87e7xBxB5Q2z7U4c8PP0AoC+gZNHxRykwxSw8\nVD71YMuIg1fBP0tRsp5bmZkjzIS1JlgQVh7v5Gm2WAoJNOxQqWrCHg/u1O+wJiyP\nmrf3qtjhpQKBgQC8bebuzvroZ2GfShMlFhW41pKgJbst2R+DdUKhDeIIRKYryStG\nk+IAbJiuCjEHZUvO50Xd8QRXWUwF3Y6q34iZNVs2czSyfL6Jd3vBioOjkbNRLu+i\nKgLtAQnT2oOyUpqaOLNdTjALFqDCNpxbfO577ceYICs9AMnIBJJG5EmX2QKBgGwY\nwq3heSNz1F1Ey646EIt+aRcYFRh/VZFUEZOP7wuPPevBKmKWXbVkZFj6dC3/Yjg4\nJFFSp8KlUWzJB4PkGebnrETmv6+iN2ixcYRaxiQ+NFmdZpsb9FiXjzPGF/61KeID\n3sj5oZl4OuRq2MwnMiefMRhh8tcZ+gop7d24cEZRAoGAW8KCit3s9i+2ABFq5C2K\n/y0AHdf6v21QnKhpadgGPq8akJCDl/V8CWvGDmcJfMHwhPRAT6BYo1bKqhnup8+n\nDZasUz8HDNrQcVRhZMFgcPweta+jMRXpwY/tcslG3HdJx/I8FeYjdS/u3emxrJ3v\na37YtGjGWNZlb2mShZML2fo=\n-----END PRIVATE KEY-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/certs/server_rsa.crt",
+      "content": "-----BEGIN CERTIFICATE-----\nMIIDJTCCAg2gAwIBAgIUIJvTbRjcP6lCh6+PvsLRXBgaoTgwDQYJKoZIhvcNAQEL\nBQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDQyMzEwMTQzN1oXDTI4MDcy\nNjEwMTQzN1owFDESMBAGA1UEAwwJbG9jYWxob3N0MIIBIjANBgkqhkiG9w0BAQEF\nAAOCAQ8AMIIBCgKCAQEAzci/yW0y0wKe/zBJJJXg/8R8uSPlDNRPfnlWqr6yOxFw\nGltpDH2M39bUkBNTGhuyIFwWcpd1tN6bADTwFMYmgWxIDhxyaoR908xbwGztz20Y\nllo6YeLc75qmy0crmK4kSIxS34RJkSKKCVwwuRN8Pkek5yIvJ+FpL2VGEdGZR4PB\n/iMokZ5EdGVDkyvoItC1g7+vtEXPJ6Co7NC0E+tMmQtWRRXkHwB9MO//OhINw5tb\nxQVSDa+aXSPWUcqrpH/USIA9opPMEK1EokOIwJnKaxafmusA1PeI/pExgzqZNo1k\nCQb41a+P29TNgJ3eagau94y+ViHVuQWpRw9JB8roGQIDAQABo28wbTAdBgNVHQ4E\nFgQUF7PKeXFtshe9jl53wPcynfA+0acwHwYDVR0jBBgwFoAUF7PKeXFtshe9jl53\nwPcynfA+0acwDwYDVR0TAQH/BAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SH\nBH8AAAEwDQYJKoZIhvcNAQELBQADggEBAGVK/zi0qGiFIVdszq5Wm5GVOpYgpCnE\nezdZTP/TY11lujFYX66uNEc5l5zS+Wd3t3yERnnybI9mylkDeM4mOimIgkJ4+9sv\nYwgKRxXRd4MxcetXbRQlVGeSfrR1t9rvF+31XkyyWTzaeaaZchm56AW1mNfW+3dB\nQPm4YNQ0CQvgPyjIyOrE6WR+ZVhTkGb1Cp3kzqdmUxYpM2AL8afreWl5CMyfpOPc\nmJTJaSV1WHu36ZhigFxktHR5MF82UJv9nwOAAwhiRULdoU1C5KU0j7ILJQ/w/v0D\nA6DsLjpEHeIJYshpU/ka7yrfVDLV1T/BjVqYJ6z6rc9y4IyMlhfrKng=\n-----END CERTIFICATE-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/deploy/certs/ca_bundle.crt",
+      "content": "-----BEGIN CERTIFICATE-----\nMIIBmjCCAT+gAwIBAgIUNCbSUfdzGYIhHYrkzR4IKGHwC70wCgYIKoZIzj0EAwIw\nFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDQyMzEwMTQzN1oXDTI4MDcyNjEw\nMTQzN1owFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZIzj0D\nAQcDQgAE2roIhxbgrDu50LDF6QcW9F26VGlTqAOvJg9ZzDvpcsd5Sg+KItSVRHCi\nVu6/MPyWRTDZE0iUeFgSDtwMoSNhVKNvMG0wHQYDVR0OBBYEFJhARXfg7jiVy0jE\nLAnJMa1Cd79zMB8GA1UdIwQYMBaAFJhARXfg7jiVy0jELAnJMa1Cd79zMA8GA1Ud\nEwEB/wQFMAMBAf8wGgYDVR0RBBMwEYIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49\nBAMCA0kAMEYCIQD20xvtxmzCN03QsBFlDjQNo9UddeGowYPHF4n7UUB9FQIhAMKt\nGiREXYrJY3fWhZ7ufNRSOQDsmMF8gJW4SMGbhMUm\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nMIIDJTCCAg2gAwIBAgIUIJvTbRjcP6lCh6+PvsLRXBgaoTgwDQYJKoZIhvcNAQEL\nBQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI6MDQyMzEwMTQzN1oXDTI4MDcy\nNjEwMTQzN1owFDESMBAGA1UEAwwJbG9jYWxob3N0MIIBIjANBgkqhkiG9w0BAQEF\nAAOCAQ8AMIIBCgKCAQEAzci/yW0y0wKe/zBJJJXg/8R8uSPlDNRPfnlWqr6yOxFw\nGltpDH2M39bUkBNTGhuyIFwWcpd1tN6bADTwFMYmgWxIDhxyaoR908xbwGztz20Y\nllo6YeLc75qmy0crmK4kSIxS34RJkSKKCVwwuRN8Pkek5yIvJ+FpL2VGEdGZR4PB\n/iMokZ5EdGVDkyvoItC1g7+vtEXPJ6Co7NC0E+tMmQtWRRXkHwB9MO//OhINw5tb\nxQVSDa+aXSPWUcqrpH/USIA9opPMEK1EokOIwJnKaxafmusA1PeI/pExgzqZNo1k\nCQb41a+P29TNgJ3eagau94y+ViHVuQWpRw9JB8roGQIDAQABo28wbTAdBgNVHQ4E\nFgQUF7PKeXFtshe9jl53wPcynfA+0acwHwYDVR0jBBgwFoAUF7PKeXFtshe9jl53\nwPcynfA+0acwDwYDVR0TAQH/BAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SH\nBH8AAAEwDQYJKoZIhvcNAQELBQADggEBAGVK/zi0qGiFIVdszq5Wm5GVOpYgpCnE\nezdZTP/TY11lujFYX66uNEc5l5zS+Wd3t3yERnnybI9mylkDeM4mOimIgkJ4+9sv\nYwgKRxXRd4MxcetXbRQlVGeSfrR1t9rvF+31XkyyWTzaeaaZchm56AW1mNfW+3dB\nQPm4YNQ0CQvgPyjIyOrE6WR+ZVhTkGb1Cp3kzqdmUxYpM2AL8afreWl5CMyfpOPc\nmJTJaSV1WHu36ZhigFxktHR5MF82UJv9nwOAAwhiRULdoU1C5KU0j7ILJQ/w/v0D\nA6DsLjpEHeIJYshpU/ka7yrfVDLV1T/BjVqYJ6z6rc9y4IyMlhfrKng=\n-----END CERTIFICATE-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ],
+  "steps": [],
+  "validation": {},
+  "rollback": {},
+  "_validation_errors": [
+    "nginx validation is missing a required HTTP 200 health check for the benchmark endpoint."
+  ]
+}

@@ -1,0 +1,144 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-20T23:00:54.204226Z",
+    "source_run_id": "c33337fa-03c8-464c-9746-6215a766d344"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx is a codec library with optional on-demand CLI tools (vpxenc/vpxdec); it is not a long-running service, so containers add no benefit.",
+    "prerequisites": [
+      "apt",
+      "libvpx-tools",
+      "libvpx-dev",
+      "nasm",
+      "build-essential",
+      "pkg-config"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable best-quality preset to favor faster presets for maximum encoding speed."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "threads",
+        "proposed": 12,
+        "reason": "Match the 12 logical CPUs to maximize parallel encoding throughput on this host."
+      },
+      {
+        "name": "rowTiling",
+        "proposed": 1,
+        "reason": "Enable row-based multithreading to improve core scaling and speed."
+      },
+      {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable tile-based parallelism to increase throughput across threads."
+      },
+      {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Disable ARNR filtering to reduce computation for higher speed."
+      },
+      {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Avoid multi-frame ARNR lookahead for faster single-pass operation."
+      },
+      {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "Single-pass encoding is fastest; skip the additional pass."
+      },
+      {
+        "name": "constantBitrate",
+        "proposed": 1,
+        "reason": "CBR uses simpler rate control, which is typically faster under speed-focused settings."
+      },
+      {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Keep fixed resolution to avoid dynamic resize overhead and preserve target dimensions."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "libvpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.log",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": true,
+      "endpoint": "http://127.0.0.1:9464/metrics"
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Which codec is targeted (VP8 vs VP9) and required profile/bit-depth (8-bit vs 10-bit).",
+    "Exact libvpx version in use and whether the distro build enables high bitdepth, AVX2, and row-mt optimizations.",
+    "Whether vpxenc/vpxdec and libvpx-dev are needed/installed or if a custom source build is preferred.",
+    "Target resolution, frame rate, bitrate, latency constraints, and acceptable quality loss for the speed-focused profile.",
+    "Whether single-pass CBR is acceptable or if 2-pass/alternative rate control is required for quality/VBV compliance.",
+    "Required VBV parameters (buffer size, initial buffer, min/max bitrate) for CBR workflows.",
+    "I/O paths for inputs/outputs (WSL2 Linux filesystem vs /mnt/c) and expected storage throughput.",
+    "Need for deterministic/reproducible outputs across runs.",
+    "Planned level of concurrency (number of parallel encodes) and scheduling policy.",
+    "Thermal/power limits on the Windows host that may affect sustained performance.",
+    "Whether encoding is driven via ffmpeg linking against libvpx and any ABI/soname constraints (libvpx.so.7)."
+  ],
+  "risks": [
+    "Ubuntu 22.04 libvpx7 may lag upstream, missing newer optimizations/bug fixes and potential security fixes.",
+    "Library detection shows binary not found (libvpx.so.7), indicating possible path/soname mismatch or incomplete install for dev/tools.",
+    "WSL2 can significantly reduce I/O performance when reading/writing on /mnt/c, bottlenecking overall pipeline throughput.",
+    "Using 12 threads with both row-mt and tiles on a 6C/12T CPU may yield diminishing returns due to scheduling overhead and HT limitations.",
+    "Single-pass CBR with ARNR disabled can cause visible quality loss, rate spikes, and instability at lower bitrates.",
+    "Tile and row-mt settings not tuned to resolution can hurt scaling and quality (too many/few tiles).",
+    "Background processes (node and others) consume CPU/memory, causing throughput variability and longer encode times.",
+    "Multithreaded/tiled encoding is not strictly deterministic; outputs can vary across runs/hardware.",
+    "Distro build may lack high bitdepth support needed for 10-bit workflows.",
+    "WSL2 timer/frequency scaling and host thermal throttling can skew benchmarks and reduce sustained performance.",
+    "Unknown services listening on ports 80/443/8080 suggest other workloads that could contend for resources or pose exposure if bridged networking is used."
+  ],
+  "next_steps": [
+    "Verify packages and versions: dpkg -l libvpx7 libvpx-dev libvpx-tools and run vpxenc --version to confirm features (highbitdepth, row-mt, AVX2).",
+    "Install prerequisites if missing: sudo apt-get install -y libvpx-tools libvpx-dev nasm build-essential pkg-config.",
+    "Consider building libvpx from source with nasm, runtime CPU detect, AVX2, and high bitdepth enabled for maximum performance; benchmark against distro build.",
+    "Benchmark thread/tile configurations: test --threads 8/10/12 with --row-mt=1 and set --tile-columns based on resolution (e.g., 1080p: 2; 4K: 3).",
+    "Tune CBR parameters: set --end-usage=cbr with appropriate --target-bitrate, --buf-sz, --buf-initial-sz, --min-bitrate/--max-bitrate; evaluate quality; enable 2-pass if needed.",
+    "Pin all I/O to the WSL2 Linux filesystem (e.g., under /home) and avoid /mnt/c to prevent I/O bottlenecks; measure disk throughput.",
+    "Establish a reproducible benchmark dataset; monitor CPU frequency and thermals; set Windows power plan to High Performance to reduce throttling.",
+    "If using ffmpeg, confirm linkage to the intended libvpx (ffmpeg -codecs/-buildconf) and soname compatibility (libvpx.so.7).",
+    "Decide concurrency policy for multiple encodes; consider limiting simultaneous jobs or using taskset/nice/ionice to maintain stability.",
+    "Provide and validate command templates for VP8 and VP9 high-speed presets (e.g., --row-mt=1, --tile-columns, --threads, --cpu-used, --lag-in-frames=0, ARNR off).",
+    "Confirm need for 10-bit; if required, verify high bitdepth support in vpxenc or rebuild with highbitdepth enabled.",
+    "Audit and stop unnecessary background services/processes during performance tests; ensure WSL2 networking is not exposing unintended services."
+  ]
+}

@@ -1,0 +1,145 @@
+{
+  "meta": {
+    "run_id": "06c63b60-7ad4-48f2-9526-88e82e3b3b6e",
+    "timestamp": "2026-04-23T09:44:35.854988Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "Nginx is a long-running service and Docker is available; docker-compose offers isolated, reproducible deployment without system package conflicts. Note: 80/443 already in use\u2014remap or free.",
+    "tool_type": "service"
+  },
+  "parameters": [
+    {
+      "name": "processCount",
+      "category": "recommended",
+      "value": "4",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_processes 4;"
+    },
+    {
+      "name": "multiAccept",
+      "category": "recommended",
+      "value": "off",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "events off;"
+    },
+    {
+      "name": "sendfile",
+      "category": "recommended",
+      "value": "on (with 1m chunk)",
+      "location": "/etc/nginx/conf.d/performance.conf",
+      "format": "sendfile on;\nsendfile_max_chunk 1m;"
+    },
+    {
+      "name": "tcpNoDelay",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/conf.d/performance.conf",
+      "format": "tcp_nodelay on;"
+    },
+    {
+      "name": "tcpNoPush",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/conf.d/performance.conf",
+      "format": "tcp_nopush on;"
+    },
+    {
+      "name": "keepalive",
+      "category": "critical",
+      "value": "upstream keepalive=64; timeout=65s; requests=1000; HTTP/1.1 + clear Connection",
+      "location": "/etc/nginx/conf.d/upstream_backend.conf",
+      "format": "upstream backend {\n    server backend:8080 max_fails=3 fail_timeout=30s;\n    keepalive 64;\n    keepalive_timeout 65s;\n    keepalive_requests 1000;\n}\n\n# Ensure upstream keepalive actually used\nproxy_http_version 1.1;\nproxy_set_header Connection \"\";"
+    },
+    {
+      "name": "serverCache",
+      "category": "recommended",
+      "value": "keys_zone=mycache:16m; max_size=2g; inactive=30m; min_free=5%; enabled",
+      "location": "/etc/nginx/conf.d/cache.conf",
+      "format": "proxy_cache_path /var/cache/nginx/mycache levels=1:2 keys_zone=mycache:16m max_size=2g inactive=30m use_temp_path=off min_free=5%;\nproxy_cache mycache;"
+    },
+    {
+      "name": "tls",
+      "category": "recommended",
+      "value": "TLS on 8443 and 9443; TLSv1.3/1.2; HTTP/2; reuseport",
+      "location": "/etc/nginx/conf.d/app.conf",
+      "format": "server {\n    listen 8443 ssl reuseport;\n    listen 9443 ssl reuseport;\n    http2 on;\n    ssl_protocols TLSv1.3 TLSv1.2;\n    server_name _;\n\n    # Certificates configured below by ecdsaCertificate parameter\n\n    location / {\n        proxy_pass http://backend;\n    }\n}"
+    },
+    {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "value": "ECDSA (P-256) + RSA dual certs; curves X25519:P-256; OCSP stapling on",
+      "location": "/etc/nginx/conf.d/app.conf",
+      "format": "ssl_certificate     /etc/nginx/certs/ecdsa/fullchain.pem;\nssl_certificate_key /etc/nginx/certs/ecdsa/privkey.pem;\nssl_certificate     /etc/nginx/certs/rsa/fullchain.pem;\nssl_certificate_key /etc/nginx/certs/rsa/privkey.pem;\nssl_ecdh_curve X25519:P-256;\nssl_conf_command Groups X25519:P-256;\nssl_stapling on;\nssl_stapling_verify on;\nssl_trusted_certificate /etc/nginx/certs/ca/ca-bundle.pem;"
+    }
+  ],
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_07_mod_with_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\n\nservices:\n  certgen:\n    image: alpine:3.19\n    container_name: certgen\n    volumes:\n      - ./certs:/certs\n      - ./generate-certs.sh:/work/generate-certs.sh:ro\n    entrypoint: /bin/sh\n    command: -c \"set -e; apk add --no-cache openssl >/dev/null; mkdir -p /certs/ecdsa /certs/rsa /certs/ca; sh /work/generate-certs.sh\"\n\n  nginx:\n    image: nginx:stable\n    container_name: nginx\n    depends_on:\n      certgen:\n        condition: service_completed_successfully\n    ports:\n      - \"80:80\"\n      - \"8443:8443\"\n      - \"9443:9443\"\n    environment:\n      NGINX_ENTRYPOINT_QUIET_LOGS: \"1\"\n    volumes:\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n      - ./conf.d:/etc/nginx/conf.d:ro\n      - ./certs:/etc/nginx/certs:ro\n    # Ensure cache path exists before starting nginx\n    command: /bin/sh -c 'mkdir -p /var/cache/nginx/mycache && exec nginx -g \"daemon off;\"'\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_07_mod_with_pm/deploy/nginx.conf",
+      "content": "#\n# NGINX tuned configuration for Docker (standalone)\n# Base: official NGINX image default with performance parameters applied\n#\n\nuser  nginx;\nworker_processes  4;  # auto-detects available CPUs\n\nerror_log  /var/log/nginx/error.log;\npid        /run/nginx.pid;\n\n# Increase RLIMIT_NOFILE to support many concurrent connections\nworker_rlimit_nofile 131072;\n# Pin workers to CPUs (12 logical CPUs on this system)\nworker_cpu_affinity auto;\n\n\nevents off\n    # High-concurrency tuning\n    worker_connections  8192;\n    use epoll;            # Linux-specific scalable event method\n    accept_mutex off;     # Favor lower latency\n    multi_accept on;      # Accept as many connections as possible\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    # Access log with buffering (reduced I/O)\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n    access_log  /var/log/nginx/access.log  main buffer=64k flush=1s;\n\n    # Core I/O and connection handling\n    sendfile        on;\n    tcp_nopush      on;\n    tcp_nodelay     on;\n\n    keepalive_timeout  65;\n    keepalive_requests 10000;\n\n    # Caching path (mounted to a named volume for persistence)\n    proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache:512m max_size=4g inactive=60m use_temp_path=off;\n\n    # TLS session/crypto tuning (kept for potential HTTPS usage)\n    ssl_session_cache   shared:SSL:128m;\n    ssl_session_timeout 1d;\n    ssl_session_tickets on;\n    ssl_buffer_size     4k;\n    ssl_ecdh_curve      X25519:prime256v1;\n\n    # HTTP/2 tuning (applies if HTTP/2 is enabled on any listener)\n    http2_max_concurrent_streams 512;\n\n    # Async I/O and file delivery\n    aio                threads;\n    aio_write          on;\n    directio           4m;\n    sendfile_max_chunk 1m;\n\n    # Open file cache\n    open_file_cache           max=200000 inactive=60s;\n    open_file_cache_valid     120s;\n    open_file_cache_min_uses  2;\n\n    # Logging and robustness\n    reset_timedout_connection on;\n    server_tokens off;\n    large_client_header_buffers 8 32k;\n\n    # Gzip compression\n    gzip on;\n    gzip_comp_level 6;\n    gzip_types text/plain text/css application/javascript application/json application/xml image/svg+xml;\n\n    # Server definitions\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_07_mod_with_pm/deploy/conf.d/default.conf",
+      "content": "# Benchmark-compatible default HTTP server\nserver {\n    listen 80 reuseport;\n    server_name _;\n\n    location / {\n        # Serve static content directly from nginx\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n    }\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_07_mod_with_pm/deploy/conf.d/performance.conf",
+      "content": "# sendfile (recommended): on with 1m chunk\nsendfile on;\nsendfile_max_chunk 1m;\n\n# tcpNoDelay (recommended)\ntcp_nodelay on;\n\n# tcpNoPush (recommended)\ntcp_nopush on;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_07_mod_with_pm/deploy/conf.d/upstream_backend.conf",
+      "content": "# keepalive (critical): upstream keepalive pool and HTTP/1.1 with clear Connection header\nupstream backend {\n    # Using loopback here ensures nginx starts without external dependencies\n    server 127.0.0.1:8080 max_fails=3 fail_timeout=30s;\n\n    keepalive 64;\n    keepalive_timeout 65s;\n    keepalive_requests 1000;\n}\n\n# Ensure upstream keepalive is actually used by proxying clients\nproxy_http_version 1.1;\nproxy_set_header Connection \"\";\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_07_mod_with_pm/deploy/conf.d/cache.conf",
+      "content": "# serverCache (recommended)\nproxy_cache_path /var/cache/nginx/mycache levels=1:2 keys_zone=mycache:16m max_size=2g inactive=30m use_temp_path=off min_free=5%;\n# Enable proxy cache by default (applies to proxy_pass locations)\nproxy_cache mycache;\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_07_mod_with_pm/deploy/conf.d/app.conf",
+      "content": "# tls (recommended): TLS on 8443 and 9443 with TLSv1.3/1.2, HTTP/2, and reuseport\nserver {\n    listen 8443 ssl http2 reuseport;\n    listen 9443 ssl http2 reuseport;\n    server_name _;\n\n    ssl_protocols TLSv1.3 TLSv1.2;\n\n    # ecdsaCertificate (recommended): dual ECDSA + RSA certs, curves, and stapling\n    ssl_certificate     /etc/nginx/certs/ecdsa/fullchain.pem;\n    ssl_certificate_key /etc/nginx/certs/ecdsa/privkey.pem;\n    ssl_certificate     /etc/nginx/certs/rsa/fullchain.pem;\n    ssl_certificate_key /etc/nginx/certs/rsa/privkey.pem;\n    ssl_ecdh_curve X25519:P-256;\n    ssl_conf_command Groups X25519:P-256;\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    ssl_trusted_certificate /etc/nginx/certs/ca/ca-bundle.pem;\n\n    location / {\n        proxy_pass http://backend;\n    }\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_07_mod_with_pm/deploy/generate-certs.sh",
+      "content": "#!/bin/sh\nset -eu\n\nCERTS_DIR=\"${CERTS_DIR:-/certs}\"\nECDSA_DIR=\"$CERTS_DIR/ecdsa\"\nRSA_DIR=\"$CERTS_DIR/rsa\"\nCA_DIR=\"$CERTS_DIR/ca\"\n\nmkdir -p \"$ECDSA_DIR\" \"$RSA_DIR\" \"$CA_DIR\"\n\n# Write a minimal OpenSSL config to include SANs\nOPENSSL_CNF=\"$CERTS_DIR/openssl.cnf\"\ncat > \"$OPENSSL_CNF\" <<'EOF'\n[ req ]\ndefault_bits        = 2048\ndistinguished_name  = req_distinguished_name\nx509_extensions     = v3_req\nprompt              = no\n\n[ req_distinguished_name ]\nCN = localhost\n\n[ v3_req ]\nsubjectAltName = @alt_names\n\n[ alt_names ]\nDNS.1   = localhost\nIP.1    = 127.0.0.1\nEOF\n\n# Generate ECDSA P-256 key and self-signed cert if missing\nif [ ! -f \"$ECDSA_DIR/privkey.pem\" ] || [ ! -f \"$ECDSA_DIR/fullchain.pem\" ]; then\n  openssl ecparam -name prime256v1 -genkey -noout -out \"$ECDSA_DIR/privkey.pem\"\n  openssl req -x509 -new -sha256 -days 3650 \\\n    -key \"$ECDSA_DIR/privkey.pem\" \\\n    -config \"$OPENSSL_CNF\" -extensions v3_req \\\n    -out \"$ECDSA_DIR/fullchain.pem\"\nfi\n\n# Generate RSA 2048 key and self-signed cert if missing\nif [ ! -f \"$RSA_DIR/privkey.pem\" ] || [ ! -f \"$RSA_DIR/fullchain.pem\" ]; then\n  openssl genrsa -out \"$RSA_DIR/privkey.pem\" 2048\n  openssl req -x509 -new -sha256 -days 3650 \\\n    -key \"$RSA_DIR/privkey.pem\" \\\n    -config \"$OPENSSL_CNF\" -extensions v3_req \\\n    -out \"$RSA_DIR/fullchain.pem\"\nfi\n\n# Create a simple CA bundle (for stapling/trusted chain); for self-signed, bundle our certs\ncat \"$ECDSA_DIR/fullchain.pem\" \"$RSA_DIR/fullchain.pem\" > \"$CA_DIR/ca-bundle.pem\"\n\n# Show summary\nls -l \"$ECDSA_DIR\" \"$RSA_DIR\" \"$CA_DIR\" >&2\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ],
+  "steps": [],
+  "validation": {},
+  "rollback": {},
+  "_validation_errors": [
+    "nginx config uses upstream/backend directives on the benchmarked server. For comparable measurements, '/' must be served directly by nginx with HTTP 200.",
+    "nginx validation is missing a required HTTP 200 health check for the benchmark endpoint."
+  ]
+}

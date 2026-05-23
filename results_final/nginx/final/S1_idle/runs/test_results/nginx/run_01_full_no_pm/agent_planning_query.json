@@ -1,0 +1,683 @@
+{
+  "meta": {
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "os": "ubuntu",
+    "version_hint": "22.04",
+    "timestamp": "2026-04-23T06:52:23.428944Z",
+    "source_run_id": "ff71a02c-b7b0-4489-8721-e7a905dd842d"
+  },
+  "queries": [
+    {
+      "q": "site:nginx.org ngx_core_module worker_processes worker_cpu_affinity high performance",
+      "tags": [
+        "nginx",
+        "performance",
+        "cpu",
+        "affinity"
+      ],
+      "must_have": [
+        "worker_processes",
+        "worker_cpu_affinity",
+        "ngx_core_module"
+      ],
+      "nice_to_have": [
+        "auto",
+        "high performance",
+        "tuning"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_events_module worker_connections accept_mutex multi_accept use epoll",
+      "tags": [
+        "nginx",
+        "performance",
+        "events",
+        "epoll"
+      ],
+      "must_have": [
+        "worker_connections",
+        "accept_mutex",
+        "multi_accept",
+        "use",
+        "ngx_events_module"
+      ],
+      "nice_to_have": [
+        "epoll",
+        "scalability"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_core_module listen reuseport backlog fastopen",
+      "tags": [
+        "nginx",
+        "networking",
+        "performance"
+      ],
+      "must_have": [
+        "listen",
+        "reuseport",
+        "backlog",
+        "ngx_http_core_module"
+      ],
+      "nice_to_have": [
+        "fastopen",
+        "SO_REUSEPORT"
+      ]
+    },
+    {
+      "q": "site:nginx.org worker_rlimit_nofile nofile limit tuning",
+      "tags": [
+        "nginx",
+        "limits",
+        "ulimits",
+        "performance"
+      ],
+      "must_have": [
+        "worker_rlimit_nofile",
+        "nofile"
+      ],
+      "nice_to_have": [
+        "EMFILE",
+        "tuning"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_core_module keepalive_timeout keepalive_requests tcp_nodelay tcp_nopush sendfile",
+      "tags": [
+        "nginx",
+        "http",
+        "performance"
+      ],
+      "must_have": [
+        "keepalive_timeout",
+        "keepalive_requests",
+        "tcp_nodelay",
+        "tcp_nopush",
+        "sendfile",
+        "ngx_http_core_module"
+      ],
+      "nice_to_have": [
+        "latency",
+        "throughput"
+      ]
+    },
+    {
+      "q": "site:nginx.org aio threads aio_write directio sendfile_max_chunk",
+      "tags": [
+        "nginx",
+        "io",
+        "performance"
+      ],
+      "must_have": [
+        "aio",
+        "threads",
+        "directio",
+        "sendfile_max_chunk"
+      ],
+      "nice_to_have": [
+        "aio_write",
+        "disk I/O"
+      ]
+    },
+    {
+      "q": "site:nginx.org open_file_cache open_file_cache_valid open_file_cache_min_uses",
+      "tags": [
+        "nginx",
+        "filesystem",
+        "performance",
+        "cache"
+      ],
+      "must_have": [
+        "open_file_cache",
+        "open_file_cache_valid",
+        "open_file_cache_min_uses"
+      ],
+      "nice_to_have": [
+        "small files",
+        "metadata cache"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_gzip_module gzip gzip_types gzip_comp_level performance",
+      "tags": [
+        "nginx",
+        "compression",
+        "performance"
+      ],
+      "must_have": [
+        "ngx_http_gzip_module",
+        "gzip",
+        "gzip_types",
+        "gzip_comp_level"
+      ],
+      "nice_to_have": [
+        "text",
+        "CPU"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_v2_module http2 http2_max_concurrent_streams tuning",
+      "tags": [
+        "nginx",
+        "http2",
+        "performance"
+      ],
+      "must_have": [
+        "ngx_http_v2_module",
+        "http2",
+        "http2_max_concurrent_streams"
+      ],
+      "nice_to_have": [
+        "streams",
+        "latency"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_v3_module http3 QUIC listen quic reuseport",
+      "tags": [
+        "nginx",
+        "http3",
+        "quic",
+        "performance"
+      ],
+      "must_have": [
+        "ngx_http_v3_module",
+        "http3",
+        "QUIC",
+        "listen"
+      ],
+      "nice_to_have": [
+        "quic",
+        "reuseport"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_ssl_module ssl_session_cache ssl_session_timeout ssl_session_tickets ssl_buffer_size ssl_ecdh_curve",
+      "tags": [
+        "nginx",
+        "tls",
+        "security",
+        "performance"
+      ],
+      "must_have": [
+        "ngx_http_ssl_module",
+        "ssl_session_cache",
+        "ssl_session_timeout",
+        "ssl_session_tickets",
+        "ssl_buffer_size",
+        "ssl_ecdh_curve"
+      ],
+      "nice_to_have": [
+        "TLSv1.3",
+        "resumption"
+      ]
+    },
+    {
+      "q": "site:nginx.org ssl_stapling OCSP resolver configuration",
+      "tags": [
+        "nginx",
+        "tls",
+        "security"
+      ],
+      "must_have": [
+        "ssl_stapling",
+        "OCSP",
+        "resolver"
+      ],
+      "nice_to_have": [
+        "ssl_stapling_verify",
+        "stapling"
+      ]
+    },
+    {
+      "q": "site:nginx.org add_header Strict-Transport-Security HSTS always",
+      "tags": [
+        "nginx",
+        "security",
+        "tls"
+      ],
+      "must_have": [
+        "add_header",
+        "Strict-Transport-Security",
+        "HSTS"
+      ],
+      "nice_to_have": [
+        "always",
+        "max-age",
+        "includeSubDomains"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_proxy_module proxy_cache_path keys_zone max_size inactive use_temp_path",
+      "tags": [
+        "nginx",
+        "cache",
+        "reverse-proxy",
+        "performance"
+      ],
+      "must_have": [
+        "proxy_cache_path",
+        "keys_zone",
+        "max_size",
+        "inactive",
+        "use_temp_path"
+      ],
+      "nice_to_have": [
+        "cache",
+        "disk"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_upstream_module keepalive keepalive_requests keepalive_timeout",
+      "tags": [
+        "nginx",
+        "reverse-proxy",
+        "performance"
+      ],
+      "must_have": [
+        "ngx_http_upstream_module",
+        "keepalive"
+      ],
+      "nice_to_have": [
+        "keepalive_requests",
+        "keepalive_timeout"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_proxy_module proxy_connect_timeout proxy_read_timeout proxy_send_timeout proxy_buffers",
+      "tags": [
+        "nginx",
+        "reverse-proxy",
+        "timeouts",
+        "buffers"
+      ],
+      "must_have": [
+        "proxy_connect_timeout",
+        "proxy_read_timeout",
+        "proxy_send_timeout",
+        "proxy_buffers"
+      ],
+      "nice_to_have": [
+        "buffering",
+        "performance"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_limit_req_module limit_req_zone burst nodelay",
+      "tags": [
+        "nginx",
+        "security",
+        "rate-limiting",
+        "dos"
+      ],
+      "must_have": [
+        "ngx_http_limit_req_module",
+        "limit_req_zone",
+        "burst"
+      ],
+      "nice_to_have": [
+        "nodelay",
+        "DoS"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_limit_conn_module limit_conn_zone limit_conn",
+      "tags": [
+        "nginx",
+        "security",
+        "connection-limiting"
+      ],
+      "must_have": [
+        "ngx_http_limit_conn_module",
+        "limit_conn_zone",
+        "limit_conn"
+      ],
+      "nice_to_have": [
+        "protection",
+        "abuse"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_stub_status_module stub_status status monitoring",
+      "tags": [
+        "nginx",
+        "observability",
+        "metrics"
+      ],
+      "must_have": [
+        "ngx_http_stub_status_module",
+        "stub_status"
+      ],
+      "nice_to_have": [
+        "monitoring",
+        "status"
+      ]
+    },
+    {
+      "q": "site:nginx.org ngx_http_log_module access_log buffer flush log_format",
+      "tags": [
+        "nginx",
+        "logging",
+        "performance"
+      ],
+      "must_have": [
+        "ngx_http_log_module",
+        "access_log",
+        "buffer",
+        "flush"
+      ],
+      "nice_to_have": [
+        "log_format",
+        "I/O"
+      ]
+    },
+    {
+      "q": "site:nginx.org client_max_body_size client_body_timeout client_header_timeout large_client_header_buffers reset_timedout_connection",
+      "tags": [
+        "nginx",
+        "http",
+        "timeouts",
+        "security"
+      ],
+      "must_have": [
+        "client_max_body_size",
+        "client_body_timeout",
+        "client_header_timeout",
+        "large_client_header_buffers"
+      ],
+      "nice_to_have": [
+        "reset_timedout_connection",
+        "hardening"
+      ]
+    },
+    {
+      "q": "site:nginx.org server_tokens off security hardening",
+      "tags": [
+        "nginx",
+        "security"
+      ],
+      "must_have": [
+        "server_tokens",
+        "off"
+      ],
+      "nice_to_have": [
+        "security",
+        "hardening"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose file reference ulimits sysctls cpuset-cpus deploy resources limits",
+      "tags": [
+        "docker",
+        "compose",
+        "limits",
+        "sysctl",
+        "cpu",
+        "memory"
+      ],
+      "must_have": [
+        "Compose",
+        "ulimits",
+        "sysctls",
+        "cpuset-cpus"
+      ],
+      "nice_to_have": [
+        "deploy",
+        "resources",
+        "memory"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose healthcheck reference curl example",
+      "tags": [
+        "docker",
+        "compose",
+        "healthcheck"
+      ],
+      "must_have": [
+        "Compose",
+        "healthcheck"
+      ],
+      "nice_to_have": [
+        "interval",
+        "timeout",
+        "retries",
+        "curl"
+      ]
+    },
+    {
+      "q": "site:github.com nginxinc/docker-nginx volumes logging configuration README",
+      "tags": [
+        "nginx",
+        "docker",
+        "image",
+        "logging"
+      ],
+      "must_have": [
+        "nginxinc",
+        "docker-nginx",
+        "README"
+      ],
+      "nice_to_have": [
+        "volumes",
+        "stdout",
+        "conf.d"
+      ]
+    },
+    {
+      "q": "site:github.com nginxinc/nginx-prometheus-exporter README metrics /metrics example",
+      "tags": [
+        "observability",
+        "metrics",
+        "prometheus",
+        "nginx"
+      ],
+      "must_have": [
+        "nginx-prometheus-exporter",
+        "README",
+        "metrics"
+      ],
+      "nice_to_have": [
+        "/metrics",
+        "Prometheus"
+      ]
+    },
+    {
+      "q": "site:kernel.org somaxconn tcp_max_syn_backlog ip_local_port_range tcp_fastopen rmem wmem",
+      "tags": [
+        "linux",
+        "kernel",
+        "sysctl",
+        "networking",
+        "performance"
+      ],
+      "must_have": [
+        "somaxconn",
+        "tcp_max_syn_backlog",
+        "ip_local_port_range"
+      ],
+      "nice_to_have": [
+        "tcp_fastopen",
+        "rmem",
+        "wmem"
+      ]
+    },
+    {
+      "q": "man7 tcp Linux tcp(7) SYN backlog keepalive buffers",
+      "tags": [
+        "linux",
+        "manpages",
+        "networking",
+        "sysctl"
+      ],
+      "must_have": [
+        "tcp(7)",
+        "SYN backlog",
+        "Linux"
+      ],
+      "nice_to_have": [
+        "keepalive",
+        "buffers"
+      ]
+    },
+    {
+      "q": "site:nginx.org Controlling nginx signals reload upgrade binary nginx -s reload",
+      "tags": [
+        "nginx",
+        "operations",
+        "reload",
+        "zero-downtime"
+      ],
+      "must_have": [
+        "Controlling nginx",
+        "reload",
+        "signals"
+      ],
+      "nice_to_have": [
+        "upgrade",
+        "nginx -s reload"
+      ]
+    },
+    {
+      "q": "site:nginx.org return 200 location health check simple",
+      "tags": [
+        "nginx",
+        "healthcheck",
+        "configuration"
+      ],
+      "must_have": [
+        "return",
+        "200",
+        "location"
+      ],
+      "nice_to_have": [
+        "health",
+        "check"
+      ]
+    },
+    {
+      "q": "site:man7.org logrotate(8) rotate logs size time compress",
+      "tags": [
+        "linux",
+        "logging",
+        "rotation"
+      ],
+      "must_have": [
+        "logrotate(8)",
+        "rotate",
+        "logs"
+      ],
+      "nice_to_have": [
+        "size",
+        "compress",
+        "daily"
+      ]
+    },
+    {
+      "q": "site:learn.microsoft.com WSL2 networking ports firewall portproxy Windows",
+      "tags": [
+        "wsl2",
+        "networking",
+        "windows",
+        "access"
+      ],
+      "must_have": [
+        "WSL",
+        "networking",
+        "ports"
+      ],
+      "nice_to_have": [
+        "portproxy",
+        "firewall",
+        "Windows"
+      ]
+    },
+    {
+      "q": "site:kernel.org Documentation filesystems ext4 options noatime nodiratime lazytime performance",
+      "tags": [
+        "linux",
+        "filesystem",
+        "ext4",
+        "performance"
+      ],
+      "must_have": [
+        "ext4",
+        "noatime",
+        "lazytime"
+      ],
+      "nice_to_have": [
+        "nodiratime",
+        "performance"
+      ]
+    },
+    {
+      "q": "site:nginx.org ssl_session_ticket_key rotation multiple keys",
+      "tags": [
+        "nginx",
+        "tls",
+        "security"
+      ],
+      "must_have": [
+        "ssl_session_ticket_key",
+        "rotation"
+      ],
+      "nice_to_have": [
+        "tickets",
+        "multiple keys"
+      ]
+    },
+    {
+      "q": "site:nginx.org http2 tuning performance best practices blog",
+      "tags": [
+        "nginx",
+        "http2",
+        "performance",
+        "guide"
+      ],
+      "must_have": [
+        "HTTP/2",
+        "tuning",
+        "performance"
+      ],
+      "nice_to_have": [
+        "best practices",
+        "NGINX blog"
+      ]
+    },
+    {
+      "q": "h2load HTTP/2 benchmark usage examples concurrency streams",
+      "tags": [
+        "benchmarking",
+        "http2",
+        "performance"
+      ],
+      "must_have": [
+        "h2load",
+        "HTTP/2",
+        "benchmark"
+      ],
+      "nice_to_have": [
+        "concurrency",
+        "streams"
+      ]
+    },
+    {
+      "q": "wrk http benchmark usage latency throughput connections",
+      "tags": [
+        "benchmarking",
+        "http1",
+        "performance"
+      ],
+      "must_have": [
+        "wrk",
+        "benchmark"
+      ],
+      "nice_to_have": [
+        "latency",
+        "throughput",
+        "connections"
+      ]
+    }
+  ]
+}

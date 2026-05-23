@@ -1,0 +1,136 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T02:14:26.012187Z",
+    "source_run_id": "2b68d3c4-3871-41f9-841a-2b20ed47d6ca"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx provides on-demand CLI encoders/decoders (vpxenc/vpxdec), not a long-running service; bare-metal avoids container overhead for maximum performance.",
+    "prerequisites": [
+      "vpx-tools",
+      "libvpx7",
+      "nasm (optional, if building from source for optimized assembly/AVX2)"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "--codec",
+        "proposed": "vp9",
+        "reason": "Enables VP9 features like row-based multi-threading and tiles for better parallel speed."
+      },
+      {
+        "name": "--threads",
+        "proposed": 12,
+        "reason": "Matches available logical CPUs (12) to maximize parallel encode throughput."
+      },
+      {
+        "name": "--cpu-used",
+        "proposed": 8,
+        "reason": "Fastest encoder speed setting for high-performance (trades compression efficiency for speed)."
+      },
+      {
+        "name": "--row-mt",
+        "proposed": 1,
+        "reason": "Enables row-based multi-threading in VP9 for improved core utilization and speed."
+      },
+      {
+        "name": "--tile-columns",
+        "proposed": 3,
+        "reason": "Creates 2^3=8 tile columns to feed threads; good balance with row-mt on a 12-thread CPU."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "--tile-rows",
+        "proposed": 1,
+        "reason": "Adds 2 tile rows (total up to 16 tiles with 8 columns) for better thread scheduling on tall frames; slight efficiency loss."
+      },
+      {
+        "name": "--lag-in-frames",
+        "proposed": 0,
+        "reason": "Disables lookahead to reduce compute for maximum speed (lower quality/efficiency)."
+      },
+      {
+        "name": "--auto-alt-ref",
+        "proposed": 0,
+        "reason": "Skips alternate reference frame generation to cut lookahead cost; pairs with lag-in-frames=0 for speed."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "libvpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.jsonl",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Bare-metal target vs detected WSL2/Hyper-V virtualization — is native Linux required for final deployment?",
+    "Target content specs: resolutions, frame rates, chroma subsampling, bit depth (8/10/12), and color space.",
+    "Quality/bitrate objectives and latency constraints (VBR/CBR/CQ, target-bitrate or cq-level, maximum acceptable latency).",
+    "Input format and ingest method (y4m/yuv, ffmpeg piping, containerized inputs) and exact storage paths (within WSL ext4 vs /mnt/<drive>).",
+    "Whether 10-bit VP9 output is required (may need high-bit-depth build).",
+    "Acceptance of quality trade-offs from --cpu-used=8, --lag-in-frames=0, and --auto-alt-ref=0.",
+    "Concurrency expectations (single vs multiple simultaneous encodes) and allowed CPU utilization.",
+    "vpxenc availability and version — detection command failed; confirm vpx-tools installation and PATH.",
+    "Whether building libvpx from source with nasm to maximize AVX2 performance is acceptable.",
+    "Reason for listeners on ports 80/443/8080 and whether they are required for this host."
+  ],
+  "risks": [
+    "Environment is not bare-metal: running under WSL2/Hyper-V can reduce and destabilize performance (scheduler preemption, I/O bridging, timer behavior).",
+    "Current system is under high load (stress-ng processes), skewing benchmarks and reducing encode throughput; no isolation from background workloads.",
+    "vpxenc --version detection failed; potential PATH/package mismatch or broken installation could block usage.",
+    "Packaged libvpx may underperform vs a tuned source build (nasm, -march=native, AVX2) and may lack optimal high-bit-depth paths.",
+    "Aggressive speed settings (--cpu-used=8, lag-in-frames=0, auto-alt-ref=0) significantly reduce quality/compression efficiency and may miss bitrate/quality targets.",
+    "Thread oversubscription: --threads=12 with row-mt and tiles on a 6C/12T CPU can cause contention/cache thrash; speed may plateau or regress.",
+    "Tile configuration (tile-columns=3, tile-rows=1) degrades compression efficiency and can create tile-boundary artifacts at low bitrates.",
+    "WSL2 I/O across /mnt/<drive> is slow; reading/writing there can bottleneck encodes.",
+    "Thermal throttling or Windows power-plan limits can cap sustained encode speed.",
+    "Memory usage can spike with high resolutions, many tiles, and high bit depth; potential OOM under concurrent load.",
+    "Open listeners on ports 80/443/8080 of unknown origin expand attack surface on a development host.",
+    "Limited access to Linux perf counters under WSL2 hinders profiling and fine-grained tuning."
+  ],
+  "next_steps": [
+    "Verify toolchain: ensure vpx-tools and libvpx7 are installed (apt-get install -y vpx-tools libvpx7); run vpxenc --version and vpxenc --help | grep row-mt to confirm features.",
+    "Clarify workload requirements (resolutions, FPS, bit depth, bitrate/quality and latency goals) and choose rate control (end-usage=cbr|vbr|cq with target-bitrate or cq-level).",
+    "Run a baseline encode with the proposed flags to validate functionality and measure FPS/CPU%/stability.",
+    "Sweep parameters to find the best throughput on 6C/12T: test --threads {8,10,12}, --tile-columns {2,3}, --tile-rows {0,1}, with and without --row-mt; select the fastest stable combo.",
+    "Quantify quality trade-offs: compare runs enabling lookahead/alt-ref (e.g., --lag-in-frames=25 --auto-alt-ref=1) on a sample to decide acceptable settings.",
+    "Ensure fast storage paths: keep inputs/outputs on the WSL ext4 filesystem (e.g., /home) and avoid /mnt/*; verify disk throughput.",
+    "Stabilize environment: stop background stress/load, pin encodes to cores (taskset) and optionally raise priority (nice/chrt); set Windows power plan to High performance.",
+    "If 10-bit output is needed or for maximum speed, build libvpx from source with nasm (>=2.14): configure --as=nasm --enable-vp9-highbitdepth --enable-runtime-cpu-detect and use -O3 -march=native; validate with tests.",
+    "Establish repeatable benchmarking: scripts to run encodes and capture time/FPS and quality metrics (SSIM/VMAF), logging versions and hardware.",
+    "Audit security/network: identify and stop unneeded listeners on ports 80/443/8080 or restrict via firewall.",
+    "Consider migrating to native Linux on bare metal (dual-boot or dedicated host) for peak and consistent performance.",
+    "Optionally use cgroup/cpuset isolation to reserve CPUs for encodes and protect system responsiveness."
+  ]
+}

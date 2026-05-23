@@ -1,0 +1,2065 @@
+
+============================================================
+CONTEXT
+============================================================
+{
+  "target": "nginx",
+  "goal_profile": "high-performance",
+  "deployment_mode": "docker-compose",
+  "package_manager": "apt",
+  "os_id": "ubuntu",
+  "os_like": "debian",
+  "working_dir": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy"
+}
+
+============================================================
+SECTOR_DEPLOYMENT_PROMPT
+============================================================
+You are a deployment configuration agent.
+
+CONTEXT:
+- Target software: nginx
+- Goal profile: high-performance
+
+DISCOVERY DATA:
+- OS & Package Managers: {
+  "os": {
+    "id": "ubuntu",
+    "name": "Ubuntu 22.04.4 LTS",
+    "version_id": "22.04",
+    "id_like": "debian",
+    "source": "/etc/os-release"
+  },
+  "pkg_managers": {
+    "apt": true,
+    "dpkg": true
+  },
+  "environment": {
+    "virtualization": "hyperv",
+    "cgroup_limits": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    },
+    "container": {
+      "docker": true,
+      "containerd": false,
+      "podman": false,
+      "nerdctl": false,
+      "kubelet": false,
+      "active": [],
+      "running_containers": []
+    }
+  }
+}
+- Already installed: {"package": false, "binary": false, "detect_cmd": false, "summary": false}
+- Ports in use: ["9443", "8443", "80", "8080", "9080", "443"]
+
+PLAN DEPLOYMENT:
+{
+  "tool_type": "service",
+  "mode": "docker-compose",
+  "rationale": "nginx is a long-running web service; Docker is available, and docker-compose offers isolated, reproducible, high-performance deployment while avoiding host package conflicts. Note: ports 80/443 are already in use; stop the conflicting service or map alternate ports.",
+  "prerequisites": [
+    "docker.io",
+    "docker-compose-plugin"
+  ]
+}
+
+TASK: Determine the deployment mode and package manager.
+
+RULES:
+- Determine if the target is a CLI tool or a long-running service:
+  - CLI tools (compression, encoding, processing utilities) MUST use bare-metal
+    - These are invoked on-demand, not daemons - containers add unnecessary overhead
+  - Long-running services (web servers, databases): PREFER docker-compose if Docker is available
+    - Docker provides isolation and avoids conflicts with system packages
+    - Easier to configure from scratch without system config conflicts
+    - Only use bare-metal if explicitly required or Docker unavailable
+- Check discovery.environment.container.docker - if true, strongly prefer docker/docker-compose
+- Check discovery.pkg_managers to determine available package managers
+- Match the deployment mode from the plan if specified
+- Consider what's already installed - if conflicts exist, docker is safer
+- For bare-metal: use systemctl, package manager
+- For docker: use docker run or docker-compose
+
+OUTPUT (JSON only, no explanations):
+{
+  "deployment": {
+    "mode": "bare-metal" | "docker" | "docker-compose",
+    "package_manager": "apt" | "dnf" | "yum" | null,
+    "rationale": "<brief explanation of choice>"
+  }
+}
+
+============================================================
+SECTOR_DEPLOYMENT_OUTPUT
+============================================================
+{
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "Nginx is a long-running service and Docker is available; docker-compose offers isolated, high-performance deployment and avoids host package conflicts. Note: ports 80/443 are already in use."
+  }
+}
+
+============================================================
+SECTOR_PARAMETERS_PROMPT
+============================================================
+You are a parameter mapping agent.
+
+CONTEXT:
+- Target software: nginx
+- Deployment mode: docker-compose
+- Plan parameters: [
+  {
+    "name": "cpu.workers",
+    "proposed": 12,
+    "reason": "12 logical CPUs; one worker per CPU for maximum parallelism"
+  },
+  {
+    "name": "cpu.affinity",
+    "proposed": "0-11",
+    "reason": "Pin workers to CPUs 0\u201311 to reduce context switching on a 12-CPU host"
+  },
+  {
+    "name": "nginx.worker_connections",
+    "proposed": 65535,
+    "reason": "High concurrency target; aligns with raised file descriptor limits"
+  },
+  {
+    "name": "system.ulimit.nofile",
+    "proposed": 200000,
+    "reason": "Supports high concurrent connections and open files for 12 workers"
+  },
+  {
+    "name": "network.ports",
+    "proposed": [
+      9080,
+      9443
+    ],
+    "reason": "Avoid conflicts with existing listeners on 80/443 while supporting HTTP/HTTPS"
+  },
+  {
+    "name": "network.backlog",
+    "proposed": 65535,
+    "reason": "Large accept queue to handle bursts of incoming connections"
+  },
+  {
+    "name": "system.net.core.somaxconn",
+    "proposed": 65535,
+    "reason": "Kernel backlog cap must match listen backlog for effectiveness"
+  },
+  {
+    "name": "network.keepalive",
+    "proposed": 15,
+    "reason": "Balanced keepalive timeout to reduce churn and preserve resources"
+  },
+  {
+    "name": "memory.cache_mb",
+    "proposed": 3072,
+    "reason": "3 GB cache budget aligns with 16 GB RAM for hot content"
+  },
+  {
+    "name": "storage.logs_path",
+    "proposed": "/var/log/nginx",
+    "reason": "Dedicated log path for rotation and IO isolation"
+  },
+  {
+    "name": "nginx.events.use",
+    "proposed": "epoll",
+    "reason": "Best event model on Linux for high connection scalability"
+  },
+  {
+    "name": "nginx.reuseport",
+    "proposed": "on",
+    "reason": "Distributes incoming connections across workers to reduce lock contention"
+  },
+  {
+    "name": "memory.limits",
+    "proposed": "4g",
+    "reason": "Cap nginx service memory (e.g., systemd MemoryMax) to prevent host pressure"
+  },
+  {
+    "name": "storage.fs",
+    "proposed": "ext4",
+    "reason": "Mature filesystem with strong performance for web workloads"
+  },
+  {
+    "name": "storage.mount_opts",
+    "proposed": [
+      "noatime",
+      "nodiratime"
+    ],
+    "reason": "Avoid atime updates to reduce write amplification on read-heavy workloads"
+  },
+  {
+    "name": "nginx.accept_mutex",
+    "proposed": "off",
+    "reason": "With reuseport, disable accept mutex to reduce contention"
+  },
+  {
+    "name": "nginx.events.multi_accept",
+    "proposed": "on",
+    "reason": "Accept as many connections as possible per event wakeup"
+  },
+  {
+    "name": "nginx.sendfile",
+    "proposed": "on",
+    "reason": "Kernel-space zero-copy for static file throughput"
+  },
+  {
+    "name": "nginx.tcp_nopush",
+    "proposed": "on",
+    "reason": "Coalesce packets for efficient large response delivery"
+  },
+  {
+    "name": "nginx.tcp_nodelay",
+    "proposed": "on",
+    "reason": "Reduce latency for small responses and keepalive requests"
+  },
+  {
+    "name": "nginx.aio",
+    "proposed": "threads",
+    "reason": "Asynchronous disk IO to avoid blocking workers on slow storage"
+  },
+  {
+    "name": "nginx.directio",
+    "proposed": "4m",
+    "reason": "Bypass page cache for large files to protect cache for small hot objects"
+  },
+  {
+    "name": "nginx.keepalive_requests",
+    "proposed": 10000,
+    "reason": "Increase re-use of connections to reduce handshake overhead"
+  },
+  {
+    "name": "nginx.http2",
+    "proposed": "on",
+    "reason": "Enable multiplexing and HPACK on TLS port 9443"
+  },
+  {
+    "name": "nginx.ssl_protocols",
+    "proposed": "TLSv1.2 TLSv1.3",
+    "reason": "Modern protocols with broad client compatibility and performance"
+  },
+  {
+    "name": "nginx.ssl_session_cache",
+    "proposed": "shared:SSL:50m",
+    "reason": "Cache TLS sessions to reduce handshake CPU; ~400k sessions"
+  },
+  {
+    "name": "nginx.ssl_session_timeout",
+    "proposed": "1h",
+    "reason": "Keep session resumption effective for returning clients"
+  },
+  {
+    "name": "nginx.proxy_cache_path",
+    "proposed": "/var/cache/nginx levels=1:2 keys_zone=cache_zone:256m max_size=3g inactive=60m use_temp_path=off",
+    "reason": "Leverage 3 GB cache budget with adequate metadata zone for hot keys"
+  },
+  {
+    "name": "nginx.upstream.keepalive",
+    "proposed": 128,
+    "reason": "Pool upstream connections to reduce connect latency and CPU"
+  },
+  {
+    "name": "nginx.proxy_buffers",
+    "proposed": "32 64k",
+    "reason": "Larger buffers improve throughput for medium-large responses"
+  },
+  {
+    "name": "nginx.proxy_busy_buffers_size",
+    "proposed": "256k",
+    "reason": "Avoid blocking when proxy buffers are heavily utilized"
+  },
+  {
+    "name": "nginx.client_max_body_size",
+    "proposed": "64m",
+    "reason": "Accommodate typical upload sizes while preventing abuse"
+  },
+  {
+    "name": "nginx.open_file_cache",
+    "proposed": "max=200000 inactive=60s",
+    "reason": "Cache file descriptors and metadata to reduce syscalls"
+  },
+  {
+    "name": "nginx.open_file_cache_valid",
+    "proposed": "120s",
+    "reason": "Reasonable revalidation interval for cached file stats"
+  },
+  {
+    "name": "nginx.open_file_cache_min_uses",
+    "proposed": 2,
+    "reason": "Only cache frequently used descriptors"
+  },
+  {
+    "name": "nginx.server_tokens",
+    "proposed": "off",
+    "reason": "Slight header size reduction and improved security posture"
+  },
+  {
+    "name": "nginx.access_log.buffer",
+    "proposed": "64k",
+    "reason": "Buffer logs to reduce IO overhead under load"
+  },
+  {
+    "name": "nginx.access_log.flush",
+    "proposed": "1s",
+    "reason": "Flush frequently enough to keep latency low while batching writes"
+  },
+  {
+    "name": "system.net.ipv4.tcp_max_syn_backlog",
+    "proposed": 65535,
+    "reason": "Larger SYN backlog to withstand bursts and slow acceptors"
+  },
+  {
+    "name": "system.net.core.netdev_max_backlog",
+    "proposed": 250000,
+    "reason": "Increase packet queue for high PPS workloads"
+  },
+  {
+    "name": "system.net.ipv4.ip_local_port_range",
+    "proposed": "1024 65535",
+    "reason": "Wider ephemeral port range for many concurrent upstream connections"
+  }
+]
+- Retrieval guidance: {
+  "cpu.workers": {
+    "name": "cpu.workers",
+    "category": "critical",
+    "summary": "Sets the number of NGINX worker processes (parallel event loops) that handle client connections. This directly determines parallelism and scales maximum concurrent connections and throughput.",
+    "guidance": "Map this parameter to NGINX worker_processes. For high-performance, set it to the number of available CPU cores. Preferred: worker_processes auto (lets NGINX size to detected CPUs); or explicitly set to the count of physical cores if hyperthreading is present. On a 12-CPU system: if 12 are physical, use 12; if 12 are logical on 6 physical cores, start with 6\u20138 and benchmark. Pin workers to CPUs with worker_cpu_affinity to reduce cache thrash and improve latency and energy efficiency. Ensure supporting limits scale accordingly: worker_connections and worker_rlimit_nofile so that worker_processes \u00d7 worker_connections does not exceed OS ulimits. In containerized environments, verify that auto respects cgroup CPU limits; if not, set an explicit value matching the container\u2019s CPU quota/cpuset. When using upstream max_conns/keepalive, define an upstream zone to share state across workers; otherwise per\u2011worker counters can overflow backend limits. Consider listen ... reuseport (or accept_mutex tuning) to reduce accept lock contention with many workers. Apply via reload and monitor CPU utilization, run queue, and tail latency; adjust as needed.",
+    "risks": [
+      "Setting more workers than physical cores increases context switching and cache contention, hurting throughput and latency.",
+      "Too few workers underutilize CPUs, capping throughput.",
+      "Per-worker upstream state can exceed backend max_conns/keepalive limits unless an upstream zone shares counters across workers.",
+      "In containers, auto may overprovision to host CPU count, causing contention and wasted energy; use explicit value if cgroup detection is unreliable.",
+      "Higher worker counts raise file descriptor and memory needs; without matching worker_connections/ulimits, connections may be dropped.",
+      "Without reuseport/accept_mutex tuning, many workers can contend on accept(), increasing latency under load.",
+      "More active workers can increase CPU wakeups and power consumption under light/moderate load."
+    ],
+    "confidence": "medium"
+  },
+  "cpu.affinity": {
+    "name": "cpu.affinity",
+    "category": "critical",
+    "summary": "Pins NGINX worker processes to specific CPU cores (via worker_cpu_affinity) to reduce context switches, improve cache locality, and deliver more predictable latency/throughput on multi\u2011CPU hosts.",
+    "guidance": "Use worker_cpu_affinity to bind each worker to a distinct CPU. On a 12\u2011CPU host targeting high performance, run worker_processes 12 and map workers 1:1 to CPUs 0\u201311. Validate the syntax your tooling expects: NGINX uses per\u2011worker bitmasks or a list of masks, not CPU ranges; ensure any 0\u201311 range is translated into the correct masks so each worker is isolated to one core. Prefer physical cores before SMT siblings when possible; if SMT is enabled, spread workers across different core pairs first. Align IRQ/NIC affinities with the same CPUs that run workers to keep packet processing on\u2011core. In NUMA systems, keep workers on CPUs local to their memory/PCIe devices (or combine with cpuset/cgroup pinning). Combine with reuseport to reduce accept lock contention. Monitor run queue, ctx_switches, CPU migrations, and tail latency; adjust the set of pinned CPUs if hotspots appear. For energy efficiency under lower load, consider pinning to fewer CPUs (allowing others to enter deep C\u2011states), but for sustained peak throughput use full 1:1 pinning.",
+    "risks": [
+      "Incorrect affinity syntax or mismatched masks can cause NGINX to ignore the setting or fail to start.",
+      "Over\u2011 or mis\u2011provisioning (more active workers than effective cores) can increase run\u2011queue contention and worsen latency/throughput.",
+      "Placing workers on SMT siblings can cause shared\u2011resource contention (L1/L2/ports), reducing performance.",
+      "NUMA\u2011unaware pinning can increase remote memory access, hurting performance and energy efficiency.",
+      "Conflicts with cpuset/cgroup or container CPU quotas can lead to unexpected scheduling or throttling.",
+      "Rigid pinning may reduce scheduler flexibility, potentially underutilizing CPUs during bursty workloads or preventing idle cores from entering deeper power\u2011saving states."
+    ],
+    "confidence": "low"
+  },
+  "nginx.worker_connections": {
+    "name": "nginx.worker_connections",
+    "category": "critical",
+    "summary": "Sets the maximum number of simultaneous connections that a single NGINX worker process can handle. It directly caps concurrency and throughput, and must be coordinated with file\u2011descriptor limits and upstream proxying patterns.",
+    "guidance": "- For high-performance targets, set events { worker_connections 65535; } to match the proposed plan.\n- Ensure file descriptor limits exceed expected usage: when proxying, budget ~2 FDs per active request (client + upstream). Set worker_rlimit_nofile to at least 2\u00d7worker_connections (plus headroom for logs, cache files), and raise OS nofile (systemd LimitNOFILE or ulimit) and fs.file-max accordingly.\n- Align related kernel/network limits to avoid backlog drops under bursts: increase net.core.somaxconn and set listen backlog accordingly; verify tcp_max_syn_backlog where applicable.\n- Validate effective capacity: max concurrent client connections \u2248 worker_processes \u00d7 worker_connections (note: upstream proxying and long-lived connections reduce usable headroom). Consider worker_processes auto; for multicore systems.\n- Monitor and tune: watch error logs for \"too many open files\" (EMFILE) and backlog overflows; track active connections (stub_status/Status API) and system sockets (ss -s).\n- Balance memory and energy efficiency: higher limits allow burst handling but increase memory footprint under load; keep keepalive_timeouts reasonable and right-size buffers to avoid per-connection bloat.\n- If serving many long-lived HTTP/2, WebSocket, or SSE connections, size worker_connections to accommodate expected concurrency plus safety margin.\n- Reassess after load tests; adjust downward if unused headroom is large or upward if nearing caps.\n",
+    "risks": [
+      "File descriptor exhaustion (EMFILE), causing accept/connect failures and 5xx errors",
+      "Memory bloat from many concurrent connections and buffers, reducing cache effectiveness",
+      "Increased CPU/context switching under excessive concurrency, harming latency and energy efficiency",
+      "Backlog overflows and connection drops if somaxconn/listen backlog are not raised to match",
+      "Upstream saturation when proxying (each request may consume two connections), reducing effective client capacity",
+      "Amplified impact of abusive/long-lived connections (DDoS, slowloris) if limits are set too high without complementary protections",
+      "System-wide fs.file-max too low, leading to failures beyond NGINX despite correct worker_connections"
+    ],
+    "confidence": "low"
+  },
+  "system.ulimit.nofile": {
+    "name": "system.ulimit.nofile",
+    "category": "critical",
+    "summary": "Sets the per-process maximum number of open file descriptors (FDs) for nginx master/workers. It directly caps concurrent sockets and file handles, affecting peak connections, throughput, and stability under load.",
+    "guidance": "High-performance target: ensure each nginx worker can open more FDs than its maximum simultaneous connections plus overhead.\n- Sizing: nofile_per_worker >= worker_connections + listeners/logs/cache (safe headroom: +1k\u20134k). With heavy proxying and caches, use larger headroom. The limit is per process (each worker), not global.\n- Example goal: for 12 workers and high concurrency, 200000 per process is a generous ceiling; validate against worker_connections to avoid extreme overprovisioning.\n- NGINX config: set worker_rlimit_nofile 200000; so workers inherit the raised limit.\n- systemd (recommended): create a drop-in /etc/systemd/system/nginx.service.d/limits.conf with [Service]\\nLimitNOFILE=200000; then run: systemctl daemon-reload; systemctl restart nginx; verify with: systemctl show -p LimitNOFILE nginx and cat /proc/$(pgrep -n nginx)/limits.\n- Containers: set Docker/Podman ulimits (e.g., docker run --ulimit nofile=200000:200000 ...) or compose yaml ulimits; also keep nginx worker_rlimit_nofile aligned.\n- Kernel/global caps: ensure sysctl fs.nr_open >= 200000 and fs.file-max >= 200000*(worker_processes+1) to avoid ENFILE; confirm with: cat /proc/sys/fs/nr_open and cat /proc/sys/fs/file-max.\n- Monitor: watch error_log for \"too many open files\" and upstream connect() failures; validate with load tests; adjust gradually.\n- Efficiency: excessively high limits do not consume resources by themselves, but high keepalive/idle sockets will\u2014tune keepalive_timeout, upstream keepalive, and timeouts to curb idle FDs and energy use.",
+    "risks": [
+      "Too low: EMFILE/ENFILE errors (\u201ctoo many open files\u201d), dropped/queued connections, 502/504 upstream errors, logging/rotation failures.",
+      "Set higher than kernel caps (fs.nr_open/fs.file-max): limits are clamped or service may fail to raise RLIMIT, leading to confusing partial capacity.",
+      "Large limits with aggressive connection settings can exhaust kernel memory (socket buffers, slab), causing memory pressure or OOM.",
+      "Mismatch across layers (systemd, container, PAM limits): effective limit remains low despite configuration, capping throughput.",
+      "Per-process limit multiplied by many workers can exceed system-wide file-max, impacting other services.",
+      "Containers without explicit --ulimit or cgroup limits ignore host/systemd settings, leading to unexpected EMFILE under load."
+    ],
+    "confidence": "low"
+  },
+  "network.ports": {
+    "name": "network.ports",
+    "category": "critical",
+    "summary": "Defines which ports NGINX binds for HTTP(S) traffic. Using non-standard ports (e.g., 9080 for HTTP and 9443 for HTTPS) avoids conflicts with existing listeners on 80/443 while separating plaintext and TLS endpoints. Impacts reachability, firewall/SELinux rules, load balancers, and accept-path performance.",
+    "guidance": "- Configure server blocks to bind the proposed ports:\n  - HTTP: listen 9080; listen [::]:9080;\n  - HTTPS: listen 9443 ssl http2; listen [::]:9443 ssl http2;\n  - For multi-core performance, add reuseport and consider backlog tuning (e.g., listen 9080 reuseport backlog=16384; and same for 9443).\n- If public/browser clients or ACME issuance are required, keep lightweight frontends on 80/443 to redirect or proxy to 9080/9443 (or use DNS-01/TLS-ALPN-01 challenges). Browsers do not honor SRV for HTTP; URLs must include the non-standard port if no frontend exists.\n- Open and persist firewall/security group rules for 9080/tcp and 9443/tcp; on SELinux systems, label them as http_port_t (semanage port -a -t http_port_t -p tcp 9080 9443). If enabling HTTP/3/QUIC, also allow 9443/udp and configure NGINX accordingly.\n- Update load balancers, reverse proxies, service meshes, health checks, and monitoring to target the new ports; in containers, expose and publish these ports explicitly.\n- Validate no conflicts and reachability (nginx -T; ss -ltnp; curl -v http://host:9080 and https://host:9443). Ensure certificates and SNI match hostnames on 9443.\n- For efficiency and robustness under load: enable keepalive, reuseport, and ensure worker_processes auto with adequate worker_connections; avoid changing to ports within the ephemeral range.",
+    "risks": [
+      "Client breakage if consumers, load balancers, or health checks still target 80/443; browsers require explicit port in URLs when not using frontends.",
+      "ACME/Let's Encrypt HTTP-01 and TLS-ALPN-01 challenges can fail if 80/443 are not reachable or correctly proxied.",
+      "Firewall, security groups, or SELinux may block/deny binding or traffic on the new ports, causing outages.",
+      "Compliance, corporate proxies, or captive networks may only allow 80/443, reducing external accessibility on 9080/9443.",
+      "Monitoring, logging, and alerting may miss the new endpoints if not updated, degrading observability.",
+      "HTTP/3/QUIC expectations on 443/udp may not be met; some clients will not attempt alternate UDP ports.",
+      "Inconsistent configuration across IPv4/IPv6 (forgetting [::] listeners) can cause partial reachability issues.",
+      "Misconfiguration of TLS (no http2 on 9443, wrong certs) can reduce performance or break HTTPS."
+    ],
+    "confidence": "low"
+  },
+  "network.backlog": {
+    "name": "network.backlog",
+    "category": "critical",
+    "summary": "Sets the listen() backlog for NGINX sockets (listen backlog=number), limiting the maximum queue of pending connections awaiting accept(). Critical for high-traffic sites to absorb bursts. Effective value is clamped by the OS (min(backlog, net.core.somaxconn on Linux)). Default is 511 on most platforms and -1 (use OS default) on FreeBSD/DragonFly/macOS.",
+    "guidance": "For high-performance bursts, raise both OS and NGINX limits and keep them aligned. 1) Set OS cap: sysctl net.core.somaxconn=65535 (persist in sysctl.conf). Consider also tuning net.ipv4.tcp_max_syn_backlog for half-open SYNs; backlog only covers post-handshake accept queue. 2) Set NGINX per-socket: in every high-traffic listen, add backlog=65535 (HTTP/HTTPS, IPv4/IPv6, and for each port). 3) If using reuseport, remember backlog applies per listening socket (effectively per worker); ensure adequate file descriptors and memory. 4) Validate: check listen queues and caps with ss or netstat (look for qlen/incqlen/maxqlen), and OS stats (e.g., /proc/net/netstat: TcpExt ListenOverflows, ListenDrops). Load-test to ensure no overflows under peak/burst. 5) Monitor and iterate: if queues regularly approach the cap, scale workers, enable reuseport or tune accept mutex, and evaluate upstream capacity. 6) Platform notes: on BSD/macOS, explicitly set backlog to avoid relying on OS defaults; do not confuse backlog with fastopen=N (separate queue).",
+    "risks": [
+      "Ineffective tuning if backlog exceeds OS cap (net.core.somaxconn), leading to a false sense of capacity",
+      "Excessive backlog can increase queuing latency, hide overload, and consume more kernel memory per pending connection",
+      "Mismatch across multiple sockets (ports/IPv6) or with reuseport can create uneven load and localized drops",
+      "Confusion with TCP Fast Open (fastopen queue) or SYN backlog; mis-tuning may not address SYN floods or handshake bottlenecks",
+      "Sysctl changes may not persist in containers/VMs or require privileges; inconsistent semantics on BSD/macOS where default is -1"
+    ],
+    "confidence": "high"
+  },
+  "system.net.core.somaxconn": {
+    "name": "system.net.core.somaxconn",
+    "category": "critical",
+    "summary": "Caps the listen() backlog size for all sockets. In Linux, NGINX\u2019s listen backlog=\u2026 is truncated to this value, so it directly limits how many completed (ready-to-accept) connections can queue during spikes.",
+    "guidance": "High-performance NGINX: set somaxconn to at least the largest backlog you configure on any listen directive (e.g., backlog=65535). Example steps: 1) Inspect current value: sysctl -n net.core.somaxconn. 2) Temporary set: sysctl -w net.core.somaxconn=65535. 3) Persist: create /etc/sysctl.d/99-nginx-tuning.conf with net.core.somaxconn=65535, then run sysctl --system. 4) In containers: pass --sysctl net.core.somaxconn=65535 (may require privileged or specific runtimes; otherwise set on the host or use host network). 5) Align NGINX: ensure listen ... backlog=65535 on busy ports; Linux will use min(backlog, somaxconn). 6) Validate at runtime: ss -ltn shows per-socket queued/max backlog; monitor /proc/net/netstat for TcpExt:ListenOverflows and ListenDrops (should be 0). 7) Related tuning: if you handle large SYN floods or bursts, also raise net.ipv4.tcp_max_syn_backlog and ensure CPU/NGINX workers can accept fast enough (worker_processes, reuseport, and accept tuning). Choose the lowest value that eliminates overflows under peak load to avoid unnecessary queuing and memory use.",
+    "risks": [
+      "Too low: listen queue overflows (TcpExt ListenOverflows/ListenDrops), connection drops, client retries, extra CPU and latency.",
+      "Too high: increased kernel memory for queued connections and longer queueing delays can mask overload, hurting tail latency and energy efficiency.",
+      "Mismatched with NGINX backlog=\u2026 renders NGINX setting ineffective (backlog truncated to somaxconn).",
+      "Containerized deployments may ignore or block the sysctl without proper privileges or networking mode; tuning may need to occur on the host.",
+      "Very large backlogs with features like TCP Fast Open can amplify resource usage during bursts if the application cannot accept quickly."
+    ],
+    "confidence": "medium"
+  },
+  "network.keepalive": {
+    "name": "network.keepalive",
+    "category": "critical",
+    "summary": "Controls how long idle HTTP keep\u2011alive client connections are kept open (nginx keepalive_timeout). It directly affects connection reuse, CPU cost of handshakes (TCP/TLS), memory/file\u2011descriptor pressure, and overall throughput.",
+    "guidance": "For high-performance Internet-facing sites, set keepalive_timeout 15s at the http/server level to balance reuse and resource churn. Ensure your upstream/load balancer idle timeout is higher than or equal to this value to avoid premature resets. Monitor connection reuse ratio, handshakes per second, worker_connections utilization, and memory per worker. Pair with keepalive_requests (default 1000) and keepalive_time (default 1h) to bound per-connection memory growth and lifetime under very long sessions; reduce keepalive_requests (e.g., 200\u2013500) if memory is tight or responses are large. If traffic is mostly short-lived HTTPS, 10\u201320s is a good range; for trusted LAN/internal services, 30\u201360s may improve reuse. Does not apply to long-lived upgrades (e.g., WebSocket) which are governed by other timeouts. Revalidate after changes to TLS, HTTP/2, or proxy timeouts to keep policies aligned and avoid idle mismatch.",
+    "risks": [
+      "Too low: excessive TCP/TLS handshakes increase CPU usage, latency, and energy consumption under load.",
+      "Too low: connection churn can reduce cache warmness (TLS session tickets/OCSP) and degrade throughput.",
+      "Too high: idle connections consume file descriptors and memory, risking worker_connections exhaustion and 502/connection refused errors.",
+      "Timeout mismatch with upstream/LB can cause unexpected connection resets or client-visible errors.",
+      "Very high keepalive_requests or long keepalive_time can accumulate per-connection memory and state, harming robustness under traffic spikes.",
+      "Improper tuning may skew fairness under HTTP/2 multiplexing, leaving idle h2 connections open while starving new clients."
+    ],
+    "confidence": "medium"
+  },
+  "memory.cache_mb": {
+    "name": "memory.cache_mb",
+    "category": "critical",
+    "summary": "Sets the total RAM budget for NGINX shared-memory cache zones (keys_zone) that hold cache metadata (indexes of cached objects). This improves hit ratio and reduces upstream load, but does not limit on-disk cache size.",
+    "guidance": "- Map this budget to the sum of all cache keys_zone sizes (proxy_cache_path/fastcgi_cache_path/uwsgi_cache_path/scgi_cache_path). Ensure the total across zones \u2264 memory.cache_mb.\n- For a 16 GB host targeting high performance, 3072 MB is aggressive and only justified for very large caches. Prefer starting with 512 MB\u20131 GB per active cache zone, then scale based on measured hit ratio, eviction logs, and resident memory.\n- Configure disk limits separately with proxy_cache_path ... keys_zone=<name>:<Xm> max_size=<size> inactive=<time>. keys_zone controls RAM for metadata; max_size caps cached data on disk.\n- Keep headroom for workers and the OS page cache; target <70% total RAM utilization at peak to prevent swap/THP contention and latency spikes.\n- If multiple zones exist, split the budget proportionally to traffic/hotset size and leave 5\u201310% unused headroom for safe reloads.\n- Monitor: $upstream_cache_status in access logs, error_log messages about shared cache being full, and system memory (RSS, cache, swap). Adjust gradually.\n- Changing zone sizes requires reload; shrinking below current usage can fail to start/reload. Plan changes during low-traffic windows.",
+    "risks": [
+      "Oversizing can cause RAM pressure, swapping, or OOM kills, leading to latency spikes and outages.",
+      "Undersizing makes shared zones fill quickly, causing frequent evictions, lower hit ratio, and higher backend load.",
+      "Misinterpreting keys_zone as data limit: without proxy_cache_path max_size, on-disk cache can grow beyond expectations.",
+      "Large shared memory allocations may fail at start/reload in constrained/containerized environments.",
+      "Excessive memory footprint can reduce CPU cache locality and waste power with minimal hit-ratio gains."
+    ],
+    "confidence": "medium"
+  },
+  "storage.logs_path": {
+    "name": "storage.logs_path",
+    "category": "critical",
+    "summary": "Defines the filesystem directory where NGINX writes access and error logs. Using a dedicated path (e.g., /var/log/nginx) isolates I/O, simplifies rotation, and avoids contention with content, cache, and temp files.",
+    "guidance": "- Use a dedicated directory such as /var/log/nginx; place it on a separate, fast filesystem if request volume is high. Prefer mount options noatime,nodiratime to reduce metadata writes.\n- Point NGINX to this path explicitly: error_log /var/log/nginx/error.log warn; access_log /var/log/nginx/access.log main buffer=128k flush=1s. Use buffering to batch writes; increase buffer and flush interval carefully to balance latency vs loss risk on crash.\n- Reduce log volume for high-performance workloads: disable access logs for hot/static endpoints (access_log off in specific locations) or use a map to conditionally log only important requests; consider shipping to remote syslog to offload local disk I/O.\n- Implement aggressive, size- or time-based rotation with compression: rotate daily or by size, compress and delaycompress, limit retention, and ensure post-rotate runs \"nginx -s reopen\" (avoid copytruncate) so descriptors are switched atomically and space is reclaimed.\n- Set correct permissions and labels: directory 0750, owned by root with group set to the NGINX/logging group (e.g., root:nginx or root:adm). On SELinux, label with httpd_log_t (semanage fcontext -a -t httpd_log_t '/var/log/nginx(/.*)?'; restorecon -R /var/log/nginx). Adjust AppArmor profiles if applicable.\n- In containers, mount a writable volume at /var/log/nginx to persist logs and avoid overlayfs overhead.\n- Monitor disk usage and I/O latency; alert on low free space and rotation failures. Keep logs separate from cache/temp paths to minimize I/O contention.",
+    "risks": [
+      "Disk fills due to insufficient rotation or retention limits, causing performance degradation or service impact.",
+      "I/O contention if logs share the same filesystem/device with cache, temp, or content, reducing request throughput.",
+      "Misconfigured permissions or SELinux/AppArmor labels can prevent NGINX from writing logs or starting cleanly.",
+      "Using copytruncate in log rotation can lose entries and keep deleted inodes open, preventing space reclamation; failing to signal nginx to reopen logs leads to the same.",
+      "Buffered logging can lose recent entries on crash before flush; overly small buffers increase sync writes and latency.",
+      "On-the-fly log compression increases CPU usage; remote syslog can add network overhead or loss if not made reliable."
+    ],
+    "confidence": "low"
+  }
+}
+
+SYSTEM RESOURCES (use for sizing decisions):
+{
+  "cpu": {
+    "model_name": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
+    "vendor_id": "GenuineIntel",
+    "logical_cpus": 12,
+    "cores_per_socket": 6,
+    "sockets": 1,
+    "threads_per_core": 2,
+    "arch": "x86_64",
+    "flags": [
+      "fpu",
+      "vme",
+      "de",
+      "pse",
+      "tsc",
+      "msr",
+      "pae",
+      "mce",
+      "cx8",
+      "apic",
+      "sep",
+      "mtrr",
+      "pge",
+      "mca",
+      "cmov",
+      "pat",
+      "pse36",
+      "clflush",
+      "mmx",
+      "fxsr",
+      "sse",
+      "sse2",
+      "ss",
+      "ht",
+      "syscall",
+      "nx",
+      "pdpe1gb",
+      "rdtscp",
+      "lm",
+      "constant_tsc",
+      "arch_perfmon",
+      "rep_good",
+      "nopl",
+      "xtopology",
+      "cpuid",
+      "tsc_known_freq",
+      "pni",
+      "pclmulqdq",
+      "vmx",
+      "ssse3",
+      "fma",
+      "cx16",
+      "pdcm",
+      "pcid",
+      "sse4_1",
+      "sse4_2",
+      "movbe",
+      "popcnt",
+      "aes",
+      "xsave",
+      "avx",
+      "f16c",
+      "rdrand",
+      "hypervisor",
+      "lahf_lm",
+      "abm",
+      "3dnowprefetch",
+      "pti",
+      "ssbd",
+      "ibrs",
+      "ibpb",
+      "stibp",
+      "tpr_shadow",
+      "ept",
+      "vpid",
+      "ept_ad",
+      "fsgsbase",
+      "bmi1",
+      "hle",
+      "avx2",
+      "smep",
+      "bmi2",
+      "erms",
+      "invpcid",
+      "rtm",
+      "rdseed",
+      "adx",
+      "smap",
+      "clflushopt",
+      "xsaveopt",
+      "xsavec",
+      "xgetbv1",
+      "xsaves",
+      "vnmi",
+      "md_clear",
+      "flush_l1d",
+      "arch_capabilities"
+    ]
+  },
+  "memory": {
+    "total_bytes": 16732327936,
+    "available_bytes": 11399176192,
+    "swap_total_bytes": 4294967296,
+    "swap_free_bytes": 4294967296
+  },
+  "disks": [
+    {
+      "device": "/dev/sda",
+      "type": "hdd",
+      "size_gb": 0.41,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdb",
+      "type": "hdd",
+      "size_gb": 0.2,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdc",
+      "type": "hdd",
+      "size_gb": 4.29,
+      "fs": null,
+      "mountpoint": "[SWAP]",
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdd",
+      "type": "hdd",
+      "size_gb": 1099.51,
+      "fs": null,
+      "mountpoint": "/",
+      "used_percent": 3
+    },
+    {
+      "device": "/dev/sdg",
+      "type": "hdd",
+      "size_gb": 0.15,
+      "fs": null,
+      "mountpoint": "/mnt/wsl/docker-desktop/docker-desktop-user-distro",
+      "used_percent": 55
+    },
+    {
+      "device": "/dev/sdh",
+      "type": "hdd",
+      "size_gb": 1099.51,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    }
+  ],
+  "kernel": {
+    "release": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "uptime": {
+    "seconds": 47596,
+    "load_avg": [
+      2.93,
+      3.1,
+      3.54
+    ]
+  }
+}
+
+CURRENT SYSTEM LOAD (at discovery time):
+- Load Average: 1.17 (1min), 2.58 (5min)
+- Memory Used: 31.86%
+
+NOTE: If system is under high load, prefer conservative buffer sizes and connection limits.
+
+TASK: Map planning parameters to concrete configuration values.
+
+RULES:
+- Use retrieval guidance to determine optimal values
+- SIZE parameters based on SYSTEM RESOURCES:
+  - worker_processes/threads: based on logical_cpus
+  - connections/buffers: based on memory
+- CRITICAL: Use the NATIVE configuration syntax for nginx
+  - Each software has its own config format - do NOT mix syntaxes
+  - Apache httpd: uses directives like "ServerRoot", "Listen", "<VirtualHost>", "<Directory>" blocks
+  - nginx: uses directives like "worker_processes", "events {}", "http {}", "server {}" blocks
+  - MySQL/MariaDB: uses [mysqld] sections with key=value format
+  - PostgreSQL: uses key = value format in postgresql.conf
+  - Do NOT use nginx syntax (like "worker_connections;") for Apache
+  - Do NOT use Apache syntax (like "<VirtualHost>") for nginx
+- For docker: use environment variables or config mounts
+- If OPTIMIZATION FEEDBACK is provided, use it to select improved parameter values
+
+OUTPUT (JSON only, no explanations):
+{
+  "parameters": [
+    {
+      "name": "<parameter name>",
+      "category": "critical" | "recommended",
+      "value": "<concrete value>",
+      "location": "<config file path or env var>",
+      "format": "<how to set this, e.g. 'worker_processes 4;'>"
+    }
+  ]
+}
+
+============================================================
+SECTOR_PARAMETERS_OUTPUT
+============================================================
+{
+  "parameters": [
+    {
+      "name": "cpu.workers",
+      "category": "critical",
+      "value": 12,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_processes 12;"
+    },
+    {
+      "name": "cpu.affinity",
+      "category": "critical",
+      "value": "000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_cpu_affinity 000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000;"
+    },
+    {
+      "name": "nginx.worker_connections",
+      "category": "critical",
+      "value": 65535,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_connections 65535;"
+    },
+    {
+      "name": "system.ulimit.nofile",
+      "category": "critical",
+      "value": 200000,
+      "location": "docker-compose.yml",
+      "format": "ulimits:\n  nofile:\n    soft: 200000\n    hard: 200000"
+    },
+    {
+      "name": "network.ports",
+      "category": "critical",
+      "value": [
+        9080,
+        9443
+      ],
+      "location": "/etc/nginx/conf.d/default.conf",
+      "format": "listen 9080;\nlisten 9443 ssl http2;"
+    },
+    {
+      "name": "network.backlog",
+      "category": "critical",
+      "value": 65535,
+      "location": "/etc/nginx/conf.d/default.conf",
+      "format": "listen 9080 backlog=65535;\nlisten 9443 ssl http2 backlog=65535;"
+    },
+    {
+      "name": "system.net.core.somaxconn",
+      "category": "critical",
+      "value": 65535,
+      "location": "docker-compose.yml",
+      "format": "sysctls:\n  net.core.somaxconn: \"65535\""
+    },
+    {
+      "name": "network.keepalive",
+      "category": "critical",
+      "value": 15,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "keepalive_timeout 15s;"
+    },
+    {
+      "name": "memory.cache_mb",
+      "category": "critical",
+      "value": 1024,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=3g inactive=60m use_temp_path=off;"
+    },
+    {
+      "name": "storage.logs_path",
+      "category": "critical",
+      "value": "/var/log/nginx",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "error_log /var/log/nginx/error.log warn;\naccess_log /var/log/nginx/access.log main buffer=64k flush=1s;"
+    },
+    {
+      "name": "nginx.events.use",
+      "category": "recommended",
+      "value": "epoll",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "use epoll;"
+    },
+    {
+      "name": "nginx.reuseport",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/conf.d/default.conf",
+      "format": "listen 9080 reuseport;\nlisten 9443 ssl http2 reuseport;"
+    },
+    {
+      "name": "memory.limits",
+      "category": "critical",
+      "value": "4g",
+      "location": "docker-compose.yml",
+      "format": "mem_limit: 4g"
+    },
+    {
+      "name": "storage.fs",
+      "category": "recommended",
+      "value": "ext4",
+      "location": "/etc/fstab",
+      "format": "UUID=<device-uuid> /var/log/nginx ext4 defaults 0 2"
+    },
+    {
+      "name": "storage.mount_opts",
+      "category": "recommended",
+      "value": [
+        "noatime",
+        "nodiratime"
+      ],
+      "location": "/etc/fstab",
+      "format": "UUID=<device-uuid> /var/log/nginx ext4 defaults,noatime,nodiratime 0 2"
+    },
+    {
+      "name": "nginx.accept_mutex",
+      "category": "recommended",
+      "value": "off",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "accept_mutex off;"
+    },
+    {
+      "name": "nginx.events.multi_accept",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "multi_accept on;"
+    },
+    {
+      "name": "nginx.sendfile",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "sendfile on;"
+    },
+    {
+      "name": "nginx.tcp_nopush",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "tcp_nopush on;"
+    },
+    {
+      "name": "nginx.tcp_nodelay",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "tcp_nodelay on;"
+    },
+    {
+      "name": "nginx.aio",
+      "category": "recommended",
+      "value": "threads",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "aio threads;"
+    },
+    {
+      "name": "nginx.directio",
+      "category": "recommended",
+      "value": "4m",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "directio 4m;"
+    },
+    {
+      "name": "nginx.keepalive_requests",
+      "category": "recommended",
+      "value": 10000,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "keepalive_requests 10000;"
+    },
+    {
+      "name": "nginx.http2",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/conf.d/default.conf",
+      "format": "listen 9443 ssl http2;"
+    },
+    {
+      "name": "nginx.ssl_protocols",
+      "category": "critical",
+      "value": "TLSv1.2 TLSv1.3",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_protocols TLSv1.2 TLSv1.3;"
+    },
+    {
+      "name": "nginx.ssl_session_cache",
+      "category": "recommended",
+      "value": "shared:SSL:50m",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_session_cache shared:SSL:50m;"
+    },
+    {
+      "name": "nginx.ssl_session_timeout",
+      "category": "recommended",
+      "value": "1h",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_session_timeout 1h;"
+    },
+    {
+      "name": "nginx.proxy_cache_path",
+      "category": "recommended",
+      "value": "/var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=3g inactive=60m use_temp_path=off",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=3g inactive=60m use_temp_path=off;"
+    },
+    {
+      "name": "nginx.upstream.keepalive",
+      "category": "recommended",
+      "value": 128,
+      "location": "/etc/nginx/conf.d/upstreams.conf",
+      "format": "upstream backend {\n    # server 10.0.0.1:8080;\n    # server 10.0.0.2:8080;\n    keepalive 128;\n}"
+    },
+    {
+      "name": "nginx.proxy_buffers",
+      "category": "recommended",
+      "value": "32 64k",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "proxy_buffers 32 64k;"
+    },
+    {
+      "name": "nginx.proxy_busy_buffers_size",
+      "category": "recommended",
+      "value": "256k",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "proxy_busy_buffers_size 256k;"
+    },
+    {
+      "name": "nginx.client_max_body_size",
+      "category": "recommended",
+      "value": "64m",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "client_max_body_size 64m;"
+    },
+    {
+      "name": "nginx.open_file_cache",
+      "category": "recommended",
+      "value": "max=200000 inactive=60s",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "open_file_cache max=200000 inactive=60s;"
+    },
+    {
+      "name": "nginx.open_file_cache_valid",
+      "category": "recommended",
+      "value": "120s",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "open_file_cache_valid 120s;"
+    },
+    {
+      "name": "nginx.open_file_cache_min_uses",
+      "category": "recommended",
+      "value": 2,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "open_file_cache_min_uses 2;"
+    },
+    {
+      "name": "nginx.server_tokens",
+      "category": "recommended",
+      "value": "off",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "server_tokens off;"
+    },
+    {
+      "name": "nginx.access_log.buffer",
+      "category": "recommended",
+      "value": "64k",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "access_log /var/log/nginx/access.log main buffer=64k flush=1s;"
+    },
+    {
+      "name": "nginx.access_log.flush",
+      "category": "recommended",
+      "value": "1s",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "access_log /var/log/nginx/access.log main buffer=64k flush=1s;"
+    },
+    {
+      "name": "system.net.ipv4.tcp_max_syn_backlog",
+      "category": "critical",
+      "value": 65535,
+      "location": "docker-compose.yml",
+      "format": "sysctls:\n  net.ipv4.tcp_max_syn_backlog: \"65535\""
+    },
+    {
+      "name": "system.net.core.netdev_max_backlog",
+      "category": "recommended",
+      "value": 250000,
+      "location": "docker-compose.yml",
+      "format": "sysctls:\n  net.core.netdev_max_backlog: \"250000\""
+    },
+    {
+      "name": "system.net.ipv4.ip_local_port_range",
+      "category": "recommended",
+      "value": "1024 65535",
+      "location": "docker-compose.yml",
+      "format": "sysctls:\n  net.ipv4.ip_local_port_range: \"1024 65535\""
+    }
+  ]
+}
+
+============================================================
+SECTOR_CONFIG_FILES_PROMPT
+============================================================
+You are a configuration file generator.
+
+CONTEXT:
+- Target software: nginx
+- Deployment mode: docker-compose
+- Working directory: /home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy
+- Parameters to include: [
+  {
+    "name": "cpu.workers",
+    "category": "critical",
+    "value": 12,
+    "location": "/etc/nginx/nginx.conf",
+    "format": "worker_processes 12;"
+  },
+  {
+    "name": "cpu.affinity",
+    "category": "critical",
+    "value": "000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "worker_cpu_affinity 000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000;"
+  },
+  {
+    "name": "nginx.worker_connections",
+    "category": "critical",
+    "value": 65535,
+    "location": "/etc/nginx/nginx.conf",
+    "format": "worker_connections 65535;"
+  },
+  {
+    "name": "system.ulimit.nofile",
+    "category": "critical",
+    "value": 200000,
+    "location": "docker-compose.yml",
+    "format": "ulimits:\n  nofile:\n    soft: 200000\n    hard: 200000"
+  },
+  {
+    "name": "network.ports",
+    "category": "critical",
+    "value": [
+      9080,
+      9443
+    ],
+    "location": "/etc/nginx/conf.d/default.conf",
+    "format": "listen 9080;\nlisten 9443 ssl http2;"
+  },
+  {
+    "name": "network.backlog",
+    "category": "critical",
+    "value": 65535,
+    "location": "/etc/nginx/conf.d/default.conf",
+    "format": "listen 9080 backlog=65535;\nlisten 9443 ssl http2 backlog=65535;"
+  },
+  {
+    "name": "system.net.core.somaxconn",
+    "category": "critical",
+    "value": 65535,
+    "location": "docker-compose.yml",
+    "format": "sysctls:\n  net.core.somaxconn: \"65535\""
+  },
+  {
+    "name": "network.keepalive",
+    "category": "critical",
+    "value": 15,
+    "location": "/etc/nginx/nginx.conf",
+    "format": "keepalive_timeout 15s;"
+  },
+  {
+    "name": "memory.cache_mb",
+    "category": "critical",
+    "value": 1024,
+    "location": "/etc/nginx/nginx.conf",
+    "format": "proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=3g inactive=60m use_temp_path=off;"
+  },
+  {
+    "name": "storage.logs_path",
+    "category": "critical",
+    "value": "/var/log/nginx",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "error_log /var/log/nginx/error.log warn;\naccess_log /var/log/nginx/access.log main buffer=64k flush=1s;"
+  },
+  {
+    "name": "nginx.events.use",
+    "category": "recommended",
+    "value": "epoll",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "use epoll;"
+  },
+  {
+    "name": "nginx.reuseport",
+    "category": "recommended",
+    "value": "on",
+    "location": "/etc/nginx/conf.d/default.conf",
+    "format": "listen 9080 reuseport;\nlisten 9443 ssl http2 reuseport;"
+  },
+  {
+    "name": "memory.limits",
+    "category": "critical",
+    "value": "4g",
+    "location": "docker-compose.yml",
+    "format": "mem_limit: 4g"
+  },
+  {
+    "name": "storage.fs",
+    "category": "recommended",
+    "value": "ext4",
+    "location": "/etc/fstab",
+    "format": "UUID=<device-uuid> /var/log/nginx ext4 defaults 0 2"
+  },
+  {
+    "name": "storage.mount_opts",
+    "category": "recommended",
+    "value": [
+      "noatime",
+      "nodiratime"
+    ],
+    "location": "/etc/fstab",
+    "format": "UUID=<device-uuid> /var/log/nginx ext4 defaults,noatime,nodiratime 0 2"
+  },
+  {
+    "name": "nginx.accept_mutex",
+    "category": "recommended",
+    "value": "off",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "accept_mutex off;"
+  },
+  {
+    "name": "nginx.events.multi_accept",
+    "category": "recommended",
+    "value": "on",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "multi_accept on;"
+  },
+  {
+    "name": "nginx.sendfile",
+    "category": "recommended",
+    "value": "on",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "sendfile on;"
+  },
+  {
+    "name": "nginx.tcp_nopush",
+    "category": "recommended",
+    "value": "on",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "tcp_nopush on;"
+  },
+  {
+    "name": "nginx.tcp_nodelay",
+    "category": "recommended",
+    "value": "on",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "tcp_nodelay on;"
+  },
+  {
+    "name": "nginx.aio",
+    "category": "recommended",
+    "value": "threads",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "aio threads;"
+  },
+  {
+    "name": "nginx.directio",
+    "category": "recommended",
+    "value": "4m",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "directio 4m;"
+  },
+  {
+    "name": "nginx.keepalive_requests",
+    "category": "recommended",
+    "value": 10000,
+    "location": "/etc/nginx/nginx.conf",
+    "format": "keepalive_requests 10000;"
+  },
+  {
+    "name": "nginx.http2",
+    "category": "recommended",
+    "value": "on",
+    "location": "/etc/nginx/conf.d/default.conf",
+    "format": "listen 9443 ssl http2;"
+  },
+  {
+    "name": "nginx.ssl_protocols",
+    "category": "critical",
+    "value": "TLSv1.2 TLSv1.3",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "ssl_protocols TLSv1.2 TLSv1.3;"
+  },
+  {
+    "name": "nginx.ssl_session_cache",
+    "category": "recommended",
+    "value": "shared:SSL:50m",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "ssl_session_cache shared:SSL:50m;"
+  },
+  {
+    "name": "nginx.ssl_session_timeout",
+    "category": "recommended",
+    "value": "1h",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "ssl_session_timeout 1h;"
+  },
+  {
+    "name": "nginx.proxy_cache_path",
+    "category": "recommended",
+    "value": "/var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=3g inactive=60m use_temp_path=off",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=3g inactive=60m use_temp_path=off;"
+  },
+  {
+    "name": "nginx.upstream.keepalive",
+    "category": "recommended",
+    "value": 128,
+    "location": "/etc/nginx/conf.d/upstreams.conf",
+    "format": "upstream backend {\n    # server 10.0.0.1:8080;\n    # server 10.0.0.2:8080;\n    keepalive 128;\n}"
+  },
+  {
+    "name": "nginx.proxy_buffers",
+    "category": "recommended",
+    "value": "32 64k",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "proxy_buffers 32 64k;"
+  },
+  {
+    "name": "nginx.proxy_busy_buffers_size",
+    "category": "recommended",
+    "value": "256k",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "proxy_busy_buffers_size 256k;"
+  },
+  {
+    "name": "nginx.client_max_body_size",
+    "category": "recommended",
+    "value": "64m",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "client_max_body_size 64m;"
+  },
+  {
+    "name": "nginx.open_file_cache",
+    "category": "recommended",
+    "value": "max=200000 inactive=60s",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "open_file_cache max=200000 inactive=60s;"
+  },
+  {
+    "name": "nginx.open_file_cache_valid",
+    "category": "recommended",
+    "value": "120s",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "open_file_cache_valid 120s;"
+  },
+  {
+    "name": "nginx.open_file_cache_min_uses",
+    "category": "recommended",
+    "value": 2,
+    "location": "/etc/nginx/nginx.conf",
+    "format": "open_file_cache_min_uses 2;"
+  },
+  {
+    "name": "nginx.server_tokens",
+    "category": "recommended",
+    "value": "off",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "server_tokens off;"
+  },
+  {
+    "name": "nginx.access_log.buffer",
+    "category": "recommended",
+    "value": "64k",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "access_log /var/log/nginx/access.log main buffer=64k flush=1s;"
+  },
+  {
+    "name": "nginx.access_log.flush",
+    "category": "recommended",
+    "value": "1s",
+    "location": "/etc/nginx/nginx.conf",
+    "format": "access_log /var/log/nginx/access.log main buffer=64k flush=1s;"
+  },
+  {
+    "name": "system.net.ipv4.tcp_max_syn_backlog",
+    "category": "critical",
+    "value": 65535,
+    "location": "docker-compose.yml",
+    "format": "sysctls:\n  net.ipv4.tcp_max_syn_backlog: \"65535\""
+  },
+  {
+    "name": "system.net.core.netdev_max_backlog",
+    "category": "recommended",
+    "value": 250000,
+    "location": "docker-compose.yml",
+    "format": "sysctls:\n  net.core.netdev_max_backlog: \"250000\""
+  },
+  {
+    "name": "system.net.ipv4.ip_local_port_range",
+    "category": "recommended",
+    "value": "1024 65535",
+    "location": "docker-compose.yml",
+    "format": "sysctls:\n  net.ipv4.ip_local_port_range: \"1024 65535\""
+  }
+]
+
+SYSTEM RESOURCES (use for sizing in config):
+{
+  "cpu": {
+    "model_name": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
+    "vendor_id": "GenuineIntel",
+    "logical_cpus": 12,
+    "cores_per_socket": 6,
+    "sockets": 1,
+    "threads_per_core": 2,
+    "arch": "x86_64",
+    "flags": [
+      "fpu",
+      "vme",
+      "de",
+      "pse",
+      "tsc",
+      "msr",
+      "pae",
+      "mce",
+      "cx8",
+      "apic",
+      "sep",
+      "mtrr",
+      "pge",
+      "mca",
+      "cmov",
+      "pat",
+      "pse36",
+      "clflush",
+      "mmx",
+      "fxsr",
+      "sse",
+      "sse2",
+      "ss",
+      "ht",
+      "syscall",
+      "nx",
+      "pdpe1gb",
+      "rdtscp",
+      "lm",
+      "constant_tsc",
+      "arch_perfmon",
+      "rep_good",
+      "nopl",
+      "xtopology",
+      "cpuid",
+      "tsc_known_freq",
+      "pni",
+      "pclmulqdq",
+      "vmx",
+      "ssse3",
+      "fma",
+      "cx16",
+      "pdcm",
+      "pcid",
+      "sse4_1",
+      "sse4_2",
+      "movbe",
+      "popcnt",
+      "aes",
+      "xsave",
+      "avx",
+      "f16c",
+      "rdrand",
+      "hypervisor",
+      "lahf_lm",
+      "abm",
+      "3dnowprefetch",
+      "pti",
+      "ssbd",
+      "ibrs",
+      "ibpb",
+      "stibp",
+      "tpr_shadow",
+      "ept",
+      "vpid",
+      "ept_ad",
+      "fsgsbase",
+      "bmi1",
+      "hle",
+      "avx2",
+      "smep",
+      "bmi2",
+      "erms",
+      "invpcid",
+      "rtm",
+      "rdseed",
+      "adx",
+      "smap",
+      "clflushopt",
+      "xsaveopt",
+      "xsavec",
+      "xgetbv1",
+      "xsaves",
+      "vnmi",
+      "md_clear",
+      "flush_l1d",
+      "arch_capabilities"
+    ]
+  },
+  "memory": {
+    "total_bytes": 16732327936,
+    "available_bytes": 11399176192,
+    "swap_total_bytes": 4294967296,
+    "swap_free_bytes": 4294967296
+  },
+  "disks": [
+    {
+      "device": "/dev/sda",
+      "type": "hdd",
+      "size_gb": 0.41,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdb",
+      "type": "hdd",
+      "size_gb": 0.2,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdc",
+      "type": "hdd",
+      "size_gb": 4.29,
+      "fs": null,
+      "mountpoint": "[SWAP]",
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdd",
+      "type": "hdd",
+      "size_gb": 1099.51,
+      "fs": null,
+      "mountpoint": "/",
+      "used_percent": 3
+    },
+    {
+      "device": "/dev/sdg",
+      "type": "hdd",
+      "size_gb": 0.15,
+      "fs": null,
+      "mountpoint": "/mnt/wsl/docker-desktop/docker-desktop-user-distro",
+      "used_percent": 55
+    },
+    {
+      "device": "/dev/sdh",
+      "type": "hdd",
+      "size_gb": 1099.51,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    }
+  ],
+  "kernel": {
+    "release": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "uptime": {
+    "seconds": 47596,
+    "load_avg": [
+      2.93,
+      3.1,
+      3.54
+    ]
+  }
+}
+
+CURRENT SYSTEM LOAD (at discovery time):
+- Load Average: 1.17 (1min), 2.58 (5min)
+- Memory Used: 31.86%
+
+NOTE: If system is under high load, prefer conservative buffer sizes and connection limits.
+
+TASK: Generate COMPLETE, FUNCTIONAL configuration files.
+
+CRITICAL RULES:
+- CRITICAL: Use the CORRECT NATIVE configuration syntax for nginx
+- Each software has its own config format - research and use the correct one
+- Do NOT mix syntaxes between different software (e.g., no nginx syntax for Apache)
+
+BARE-METAL CONFIGURATION STRATEGY:
+For bare-metal mode on Debian/Ubuntu, EXTEND the existing system config:
+- Create a supplementary config file with just your tuning parameters
+- Let the system's existing config handle modules, logging, ports, etc.
+- This avoids breaking the system's modular configuration structure
+- NEVER try to change/switch modules that are already loaded (e.g., don't switch Apache MPM)
+
+Examples of this approach:
+- Apache: create custom-performance.conf for /etc/apache2/conf-available/ (enable with a2enconf)
+  - Do NOT use a2enmod/a2dismod to change MPM - use the existing one (usually mpm_event)
+  - Wrap MPM settings in <IfModule mpm_event_module> to work with whatever is active
+- nginx: can replace nginx.conf since it's typically a single file
+- MySQL: create custom.cnf for /etc/mysql/conf.d/
+- PostgreSQL: can modify postgresql.conf or use conf.d includes
+
+DOCKER CONFIGURATION STRATEGY:
+For docker/docker-compose mode, generate COMPLETE standalone config files:
+- The container has no pre-existing config, so provide everything needed
+- Include all necessary settings, modules, ports, etc.
+- Do NOT use system paths (like /var/log/apache2/) - use Docker image paths
+
+CRITICAL - MOUNT CONFIG FILES IN DOCKER-COMPOSE.YML:
+When you generate config files, you MUST mount them in docker-compose.yml!
+If you don't mount the config file, your settings will NOT be applied!
+
+SOFTWARE-SPECIFIC DOCKER CONFIG MOUNT RULES:
+=============================================
+
+NGINX:
+  volumes:
+    - ./nginx.conf:/etc/nginx/nginx.conf:ro
+  # Simple mount, no special handling needed
+
+APACHE/HTTPD:
+  volumes:
+    - ./httpd.conf:/usr/local/apache2/conf/httpd.conf:ro
+  # Use /usr/local/apache2/ paths (NOT /etc/apache2/)
+  # Config MUST include: LoadModule mpm_event_module, ServerRoot, Listen directive
+
+MARIADB:
+  volumes:
+    - ./mariadb.cnf:/etc/mysql/my.cnf:ro
+  environment:
+    MARIADB_ROOT_PASSWORD: yourpassword  # or MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+  # Config uses [mysqld] section syntax
+
+MYSQL:
+  volumes:
+    - ./mysql.cnf:/etc/mysql/my.cnf:ro
+  environment:
+    MYSQL_ROOT_PASSWORD: yourpassword  # or MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+  # Config uses [mysqld] section syntax
+
+POSTGRESQL - SPECIAL HANDLING REQUIRED:
+  volumes:
+    - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro   # NOT /var/lib/postgresql/data/!
+  command: postgres -c config_file=/etc/postgresql/postgresql.conf
+  environment:
+    POSTGRES_PASSWORD: yourpassword
+  # PostgreSQL initializes /var/lib/postgresql/data/ itself - CANNOT mount config there!
+  # The 'command' directive is MANDATORY - without it PostgreSQL IGNORES your config!
+
+REDIS:
+  volumes:
+    - ./redis.conf:/usr/local/etc/redis/redis.conf:ro
+  command: redis-server /usr/local/etc/redis/redis.conf
+  # Redis also needs explicit command to use custom config
+
+DOCKER CONFIG FILE RULES:
+- Do NOT use paths that don't exist in the container (e.g., /var/log/mariadb/ does NOT exist!)
+- For logging: Use the container's default log path OR disable file logging (logs go to 'docker logs')
+- Do NOT use '!includedir' for system paths - Docker containers have different directory structures
+- Keep config files self-contained - don't rely on system config includes
+
+REFERENCE: DEFAULT CONFIG FROM DOCKER IMAGE
+============================================
+Below is the DEFAULT working configuration from the nginx Docker image.
+Use this as your BASE STRUCTURE - it contains all required directives.
+Add your performance parameters to this base, do not start from scratch.
+
+```
+
+user  nginx;
+worker_processes  auto;
+
+error_log  /var/log/nginx/error.log notice;
+pid        /run/nginx.pid;
+
+
+events {
+    worker_connections  1024;
+}
+
+
+http {
+    include       /etc/nginx/mime.types;
+    default_type  application/octet-stream;
+
+    log_format  main  '$remote_addr - $remote_user [$time_local] "$request" '
+                      '$status $body_bytes_sent "$http_referer" '
+                      '"$http_user_agent" "$http_x_forwarded_for"';
+
+    access_log  /var/log/nginx/access.log  main;
+
+    sendfile        on;
+    #tcp_nopush     on;
+
+    keepalive_timeout  65;
+
+    #gzip  on;
+
+    include /etc/nginx/conf.d/*.conf;
+}
+
+```
+
+CRITICAL: Your config MUST include the essential elements from the reference above.
+Do NOT generate a minimal config - use the reference as your starting point.
+
+
+DOCKER ENVIRONMENT VARIABLES (OFFICIAL DOCUMENTATION)
+======================================================
+Below are the OFFICIAL environment variables for the nginx Docker image.
+Use ONLY these variable names in docker-compose.yml - do NOT invent your own!
+
+Environment Variables found:
+   - NGINX_HOST=foobar.com
+   - NGINX_PORT=80
+	listen       ${NGINX_PORT};
+-	`NGINX_ENVSUBST_TEMPLATE_DIR`
+-	`NGINX_ENVSUBST_TEMPLATE_SUFFIX`
+-	`NGINX_ENVSUBST_OUTPUT_DIR`
+Since version 1.19.0, a verbose entrypoint was added. It provides information on what's happening during container startup. You can silence this output by setting environment variable `NGINX_ENTRYPOINT_QUIET_LOGS`:
+$ docker run -d -e NGINX_ENTRYPOINT_QUIET_LOGS=1 %%IMAGE%%
+
+CRITICAL ENVIRONMENT VARIABLE RULES:
+- Use the EXACT variable names from the documentation above
+- MariaDB: Use MARIADB_ROOT_PASSWORD or MARIADB_ALLOW_EMPTY_ROOT_PASSWORD (NOT MYSQLD_*)
+- MySQL: Use MYSQL_ROOT_PASSWORD or MYSQL_ALLOW_EMPTY_PASSWORD (NOT MYSQLD_*)
+- PostgreSQL: Use POSTGRES_PASSWORD or POSTGRES_HOST_AUTH_METHOD (NOT POSTGRESQL_*)
+- Invalid environment variables will cause container startup failures!
+
+GENERAL RULES:
+- Do NOT reference files that don't exist (e.g., SSL certs)
+- Use HTTP only unless you generate self-signed certs
+- Include comments explaining parameter choices
+- Apply the PARAMETERS with their specified values
+- Size buffers and limits based on SYSTEM RESOURCES
+
+NGINX BENCHMARK COMPATIBILITY RULES:
+- The benchmark measures plain HTTP GET requests to "/" on the configured HTTP port.
+- The HTTP endpoint MUST return HTTP 200 on "/" without depending on an external or dummy upstream.
+- Serve benchmark traffic directly from nginx itself, ideally via local static content such as:
+    location / {
+        root /usr/share/nginx/html;
+        index index.html index.htm;
+    }
+- Do NOT use proxy_pass, fastcgi_pass, uwsgi_pass, scgi_pass, grpc_pass, or auth_request on the benchmarked "/" path.
+- If port 80 is unavailable, you may change the HTTP listen port, but the response semantics on "/" must stay the same.
+- If you enable TLS on another port, keep the HTTP benchmark endpoint working separately with HTTP 200.
+- Do NOT invent placeholder backends like 127.0.0.1:8081 just to make the config look complete.
+
+
+ABSOLUTELY NO PLACEHOLDER TEXT:
+- The "content" field MUST contain the FULL, ACTUAL, VALID file content
+- Do NOT use phrases like "<content ... as shown above>", "<corrected content>", or similar
+- Do NOT reference other sections with "as shown above" or "as described earlier"
+- Every config file must be COMPLETE and ready to be written directly to disk
+- If you are unsure what content to generate, generate a valid minimal config - NEVER a placeholder
+
+FILE PATH RULES (CRITICAL):
+- ALL config file paths MUST be inside the working directory: /home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy
+- Do NOT use system paths like /etc/apache2/, /etc/nginx/, /etc/mysql/
+- For bare-metal: the steps will copy files from working_dir to system paths with sudo
+- For docker: the docker-compose.yml will mount files from working_dir into the container
+
+For docker-compose mode, generate a complete docker-compose.yml in the working directory.
+IMPORTANT: Always include 'container_name: nginx' in the docker-compose.yml service definition.
+This ensures predictable container names for validation steps.
+
+OUTPUT (JSON only, no explanations):
+{
+  "config_files": [
+    {
+      "path": "<absolute file path>",
+      "content": "<complete file content>",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ]
+}
+
+============================================================
+SECTOR_CONFIG_FILES_OUTPUT
+============================================================
+{
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy/docker-compose.yml",
+      "content": "version: '2.4'\nservices:\n  nginx:\n    image: nginx:latest\n    container_name: nginx\n    ports:\n      - \"9080:9080\"\n      - \"9443:9443\"\n    ulimits:\n      nofile:\n        soft: 200000\n        hard: 200000\n    sysctls:\n      net.core.somaxconn: \"65535\"\n      net.ipv4.tcp_max_syn_backlog: \"65535\"\n      net.core.netdev_max_backlog: \"250000\"\n      net.ipv4.ip_local_port_range: \"1024 65535\"\n    environment:\n      NGINX_ENTRYPOINT_QUIET_LOGS: \"1\"\n    mem_limit: 4g\n    volumes:\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n      - ./conf.d/default.conf:/etc/nginx/conf.d/default.conf:ro\n      - ./conf.d/upstreams.conf:/etc/nginx/conf.d/upstreams.conf:ro\n      - ./docker-entrypoint.d/10-generate-selfsigned-cert.sh:/docker-entrypoint.d/10-generate-selfsigned-cert.sh:ro\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy/nginx.conf",
+      "content": "# NGINX tuned configuration based on official Docker image default\n# System sizing: 12 logical CPUs, ~16 GB RAM\n\nuser  nginx;\n\n# CPU workers and affinity\nworker_processes  12;\nworker_cpu_affinity 000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000;\n\n# Logging path and level\nerror_log  /var/log/nginx/error.log warn;\npid        /run/nginx.pid;\n\n\nevents {\n    # Event loop and connection handling\n    use epoll;\n    worker_connections 65535;\n    accept_mutex off;\n    multi_accept on;\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    # Access log format and buffering\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n\n    access_log  /var/log/nginx/access.log  main buffer=64k flush=1s;\n\n    # I/O optimizations\n    sendfile        on;\n    tcp_nopush     on;\n    tcp_nodelay    on;\n    aio            threads;\n    directio       4m;\n\n    # Keepalive tuning\n    keepalive_timeout 15s;\n    keepalive_requests 10000;\n\n    # Proxy/cache and buffers\n    proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=3g inactive=60m use_temp_path=off;\n    proxy_buffers 32 64k;\n    proxy_busy_buffers_size 256k;\n\n    # Client body limits\n    client_max_body_size 64m;\n\n    # Open file cache\n    open_file_cache max=200000 inactive=60s;\n    open_file_cache_valid 120s;\n    open_file_cache_min_uses 2;\n\n    # Security and TLS settings\n    server_tokens off;\n    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_session_cache shared:SSL:50m;\n    ssl_session_timeout 1h;\n\n    # Load virtual hosts and upstreams\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy/conf.d/default.conf",
+      "content": "# Default server configuration for benchmark endpoints\n# HTTP (9080) and HTTPS (9443) listeners with backlog and reuseport\n\nserver {\n    listen 9080 reuseport backlog=65535;\n    server_name localhost;\n\n    # Serve static content for benchmark on \"/\"\n    location / {\n        root   /usr/share/nginx/html;\n        index  index.html index.htm;\n    }\n}\n\nserver {\n    listen 9443 ssl http2 reuseport backlog=65535;\n    server_name localhost;\n\n    # Self-signed certificate paths (generated at container startup)\n    ssl_certificate     /etc/nginx/certs/selfsigned.crt;\n    ssl_certificate_key /etc/nginx/certs/selfsigned.key;\n\n    # Serve the same static content on HTTPS\n    location / {\n        root   /usr/share/nginx/html;\n        index  index.html index.htm;\n    }\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy/conf.d/upstreams.conf",
+      "content": "# Example upstream with keepalive connection pool\nupstream backend {\n    # server 10.0.0.1:8080;\n    # server 10.0.0.2:8080;\n    keepalive 128;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy/docker-entrypoint.d/10-generate-selfsigned-cert.sh",
+      "content": "#!/bin/sh\n# Generates a self-signed certificate for localhost if none is present.\n# This allows the HTTPS listener on 9443 to start without external dependencies.\nset -eu\n\nCERT_DIR=\"/etc/nginx/certs\"\nCRT=\"$CERT_DIR/selfsigned.crt\"\nKEY=\"$CERT_DIR/selfsigned.key\"\n\nmkdir -p \"$CERT_DIR\"\n\nif [ -f \"$CRT\" ] && [ -f \"$KEY\" ]; then\n  echo \"Self-signed certificate already exists at $CERT_DIR\"\n  exit 0\nfi\n\nif command -v openssl >/dev/null 2>&1; then\n  echo \"Generating self-signed certificate for CN=localhost ...\"\n  openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \\\n    -subj \"/CN=localhost\" \\\n    -keyout \"$KEY\" -out \"$CRT\"\n  chmod 600 \"$KEY\"\n  echo \"Self-signed certificate generated at $CRT with key $KEY\"\nelse\n  echo \"ERROR: openssl is not available in the container; cannot generate self-signed certificate.\" >&2\n  exit 1\nfi\n",
+      "mode": "0755",
+      "owner": "root:root",
+      "backup": true
+    }
+  ]
+}
+
+============================================================
+FINAL_CONFIGURATION
+============================================================
+{
+  "meta": {
+    "run_id": "a4fa3c63-ac4a-464b-a820-e35c67745685",
+    "timestamp": "2026-04-23T08:58:11.961258Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": null,
+    "rationale": "Nginx is a long-running service and Docker is available; docker-compose offers isolated, high-performance deployment and avoids host package conflicts. Note: ports 80/443 are already in use.",
+    "tool_type": "service"
+  },
+  "parameters": [
+    {
+      "name": "cpu.workers",
+      "category": "critical",
+      "value": 12,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_processes 12;"
+    },
+    {
+      "name": "cpu.affinity",
+      "category": "critical",
+      "value": "000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_cpu_affinity 000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000;"
+    },
+    {
+      "name": "nginx.worker_connections",
+      "category": "critical",
+      "value": 65535,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_connections 65535;"
+    },
+    {
+      "name": "system.ulimit.nofile",
+      "category": "critical",
+      "value": 200000,
+      "location": "docker-compose.yml",
+      "format": "ulimits:\n  nofile:\n    soft: 200000\n    hard: 200000"
+    },
+    {
+      "name": "network.ports",
+      "category": "critical",
+      "value": [
+        9080,
+        9443
+      ],
+      "location": "/etc/nginx/conf.d/default.conf",
+      "format": "listen 9080;\nlisten 9443 ssl http2;"
+    },
+    {
+      "name": "network.backlog",
+      "category": "critical",
+      "value": 65535,
+      "location": "/etc/nginx/conf.d/default.conf",
+      "format": "listen 9080 backlog=65535;\nlisten 9443 ssl http2 backlog=65535;"
+    },
+    {
+      "name": "system.net.core.somaxconn",
+      "category": "critical",
+      "value": 65535,
+      "location": "docker-compose.yml",
+      "format": "sysctls:\n  net.core.somaxconn: \"65535\""
+    },
+    {
+      "name": "network.keepalive",
+      "category": "critical",
+      "value": 15,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "keepalive_timeout 15s;"
+    },
+    {
+      "name": "memory.cache_mb",
+      "category": "critical",
+      "value": 1024,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=3g inactive=60m use_temp_path=off;"
+    },
+    {
+      "name": "storage.logs_path",
+      "category": "critical",
+      "value": "/var/log/nginx",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "error_log /var/log/nginx/error.log warn;\naccess_log /var/log/nginx/access.log main buffer=64k flush=1s;"
+    },
+    {
+      "name": "nginx.events.use",
+      "category": "recommended",
+      "value": "epoll",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "use epoll;"
+    },
+    {
+      "name": "nginx.reuseport",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/conf.d/default.conf",
+      "format": "listen 9080 reuseport;\nlisten 9443 ssl http2 reuseport;"
+    },
+    {
+      "name": "memory.limits",
+      "category": "critical",
+      "value": "4g",
+      "location": "docker-compose.yml",
+      "format": "mem_limit: 4g"
+    },
+    {
+      "name": "storage.fs",
+      "category": "recommended",
+      "value": "ext4",
+      "location": "/etc/fstab",
+      "format": "UUID=<device-uuid> /var/log/nginx ext4 defaults 0 2"
+    },
+    {
+      "name": "storage.mount_opts",
+      "category": "recommended",
+      "value": [
+        "noatime",
+        "nodiratime"
+      ],
+      "location": "/etc/fstab",
+      "format": "UUID=<device-uuid> /var/log/nginx ext4 defaults,noatime,nodiratime 0 2"
+    },
+    {
+      "name": "nginx.accept_mutex",
+      "category": "recommended",
+      "value": "off",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "accept_mutex off;"
+    },
+    {
+      "name": "nginx.events.multi_accept",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "multi_accept on;"
+    },
+    {
+      "name": "nginx.sendfile",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "sendfile on;"
+    },
+    {
+      "name": "nginx.tcp_nopush",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "tcp_nopush on;"
+    },
+    {
+      "name": "nginx.tcp_nodelay",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "tcp_nodelay on;"
+    },
+    {
+      "name": "nginx.aio",
+      "category": "recommended",
+      "value": "threads",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "aio threads;"
+    },
+    {
+      "name": "nginx.directio",
+      "category": "recommended",
+      "value": "4m",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "directio 4m;"
+    },
+    {
+      "name": "nginx.keepalive_requests",
+      "category": "recommended",
+      "value": 10000,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "keepalive_requests 10000;"
+    },
+    {
+      "name": "nginx.http2",
+      "category": "recommended",
+      "value": "on",
+      "location": "/etc/nginx/conf.d/default.conf",
+      "format": "listen 9443 ssl http2;"
+    },
+    {
+      "name": "nginx.ssl_protocols",
+      "category": "critical",
+      "value": "TLSv1.2 TLSv1.3",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_protocols TLSv1.2 TLSv1.3;"
+    },
+    {
+      "name": "nginx.ssl_session_cache",
+      "category": "recommended",
+      "value": "shared:SSL:50m",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_session_cache shared:SSL:50m;"
+    },
+    {
+      "name": "nginx.ssl_session_timeout",
+      "category": "recommended",
+      "value": "1h",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "ssl_session_timeout 1h;"
+    },
+    {
+      "name": "nginx.proxy_cache_path",
+      "category": "recommended",
+      "value": "/var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=3g inactive=60m use_temp_path=off",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=3g inactive=60m use_temp_path=off;"
+    },
+    {
+      "name": "nginx.upstream.keepalive",
+      "category": "recommended",
+      "value": 128,
+      "location": "/etc/nginx/conf.d/upstreams.conf",
+      "format": "upstream backend {\n    # server 10.0.0.1:8080;\n    # server 10.0.0.2:8080;\n    keepalive 128;\n}"
+    },
+    {
+      "name": "nginx.proxy_buffers",
+      "category": "recommended",
+      "value": "32 64k",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "proxy_buffers 32 64k;"
+    },
+    {
+      "name": "nginx.proxy_busy_buffers_size",
+      "category": "recommended",
+      "value": "256k",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "proxy_busy_buffers_size 256k;"
+    },
+    {
+      "name": "nginx.client_max_body_size",
+      "category": "recommended",
+      "value": "64m",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "client_max_body_size 64m;"
+    },
+    {
+      "name": "nginx.open_file_cache",
+      "category": "recommended",
+      "value": "max=200000 inactive=60s",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "open_file_cache max=200000 inactive=60s;"
+    },
+    {
+      "name": "nginx.open_file_cache_valid",
+      "category": "recommended",
+      "value": "120s",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "open_file_cache_valid 120s;"
+    },
+    {
+      "name": "nginx.open_file_cache_min_uses",
+      "category": "recommended",
+      "value": 2,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "open_file_cache_min_uses 2;"
+    },
+    {
+      "name": "nginx.server_tokens",
+      "category": "recommended",
+      "value": "off",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "server_tokens off;"
+    },
+    {
+      "name": "nginx.access_log.buffer",
+      "category": "recommended",
+      "value": "64k",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "access_log /var/log/nginx/access.log main buffer=64k flush=1s;"
+    },
+    {
+      "name": "nginx.access_log.flush",
+      "category": "recommended",
+      "value": "1s",
+      "location": "/etc/nginx/nginx.conf",
+      "format": "access_log /var/log/nginx/access.log main buffer=64k flush=1s;"
+    },
+    {
+      "name": "system.net.ipv4.tcp_max_syn_backlog",
+      "category": "critical",
+      "value": 65535,
+      "location": "docker-compose.yml",
+      "format": "sysctls:\n  net.ipv4.tcp_max_syn_backlog: \"65535\""
+    },
+    {
+      "name": "system.net.core.netdev_max_backlog",
+      "category": "recommended",
+      "value": 250000,
+      "location": "docker-compose.yml",
+      "format": "sysctls:\n  net.core.netdev_max_backlog: \"250000\""
+    },
+    {
+      "name": "system.net.ipv4.ip_local_port_range",
+      "category": "recommended",
+      "value": "1024 65535",
+      "location": "docker-compose.yml",
+      "format": "sysctls:\n  net.ipv4.ip_local_port_range: \"1024 65535\""
+    }
+  ],
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy/docker-compose.yml",
+      "content": "version: '2.4'\nservices:\n  nginx:\n    image: nginx:latest\n    container_name: nginx\n    ports:\n      - \"9080:9080\"\n      - \"9443:9443\"\n    ulimits:\n      nofile:\n        soft: 200000\n        hard: 200000\n    sysctls:\n      net.core.somaxconn: \"65535\"\n      net.ipv4.tcp_max_syn_backlog: \"65535\"\n      net.core.netdev_max_backlog: \"250000\"\n      net.ipv4.ip_local_port_range: \"1024 65535\"\n    environment:\n      NGINX_ENTRYPOINT_QUIET_LOGS: \"1\"\n    mem_limit: 4g\n    volumes:\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n      - ./conf.d/default.conf:/etc/nginx/conf.d/default.conf:ro\n      - ./conf.d/upstreams.conf:/etc/nginx/conf.d/upstreams.conf:ro\n      - ./docker-entrypoint.d/10-generate-selfsigned-cert.sh:/docker-entrypoint.d/10-generate-selfsigned-cert.sh:ro\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy/nginx.conf",
+      "content": "# NGINX tuned configuration based on official Docker image default\n# System sizing: 12 logical CPUs, ~16 GB RAM\n\nuser  nginx;\n\n# CPU workers and affinity\nworker_processes  12;\nworker_cpu_affinity 000000000001 000000000010 000000000100 000000001000 000000010000 000000100000 000001000000 000010000000 000100000000 001000000000 010000000000 100000000000;\n\n# Logging path and level\nerror_log  /var/log/nginx/error.log warn;\npid        /run/nginx.pid;\n\n\nevents {\n    # Event loop and connection handling\n    use epoll;\n    worker_connections 65535;\n    accept_mutex off;\n    multi_accept on;\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    # Access log format and buffering\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n\n    access_log  /var/log/nginx/access.log  main buffer=64k flush=1s;\n\n    # I/O optimizations\n    sendfile        on;\n    tcp_nopush     on;\n    tcp_nodelay    on;\n    aio            threads;\n    directio       4m;\n\n    # Keepalive tuning\n    keepalive_timeout 15s;\n    keepalive_requests 10000;\n\n    # Proxy/cache and buffers\n    proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=cache_zone:1024m max_size=3g inactive=60m use_temp_path=off;\n    proxy_buffers 32 64k;\n    proxy_busy_buffers_size 256k;\n\n    # Client body limits\n    client_max_body_size 64m;\n\n    # Open file cache\n    open_file_cache max=200000 inactive=60s;\n    open_file_cache_valid 120s;\n    open_file_cache_min_uses 2;\n\n    # Security and TLS settings\n    server_tokens off;\n    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_session_cache shared:SSL:50m;\n    ssl_session_timeout 1h;\n\n    # Load virtual hosts and upstreams\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy/conf.d/default.conf",
+      "content": "# Default server configuration for benchmark endpoints\n# HTTP (9080) and HTTPS (9443) listeners with backlog and reuseport\n\nserver {\n    listen 9080 reuseport backlog=65535;\n    server_name localhost;\n\n    # Serve static content for benchmark on \"/\"\n    location / {\n        root   /usr/share/nginx/html;\n        index  index.html index.htm;\n    }\n}\n\nserver {\n    listen 9443 ssl http2 reuseport backlog=65535;\n    server_name localhost;\n\n    # Self-signed certificate paths (generated at container startup)\n    ssl_certificate     /etc/nginx/certs/selfsigned.crt;\n    ssl_certificate_key /etc/nginx/certs/selfsigned.key;\n\n    # Serve the same static content on HTTPS\n    location / {\n        root   /usr/share/nginx/html;\n        index  index.html index.htm;\n    }\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy/conf.d/upstreams.conf",
+      "content": "# Example upstream with keepalive connection pool\nupstream backend {\n    # server 10.0.0.1:8080;\n    # server 10.0.0.2:8080;\n    keepalive 128;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_05_mod_no_pm/deploy/docker-entrypoint.d/10-generate-selfsigned-cert.sh",
+      "content": "#!/bin/sh\n# Generates a self-signed certificate for localhost if none is present.\n# This allows the HTTPS listener on 9443 to start without external dependencies.\nset -eu\n\nCERT_DIR=\"/etc/nginx/certs\"\nCRT=\"$CERT_DIR/selfsigned.crt\"\nKEY=\"$CERT_DIR/selfsigned.key\"\n\nmkdir -p \"$CERT_DIR\"\n\nif [ -f \"$CRT\" ] && [ -f \"$KEY\" ]; then\n  echo \"Self-signed certificate already exists at $CERT_DIR\"\n  exit 0\nfi\n\nif command -v openssl >/dev/null 2>&1; then\n  echo \"Generating self-signed certificate for CN=localhost ...\"\n  openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \\\n    -subj \"/CN=localhost\" \\\n    -keyout \"$KEY\" -out \"$CRT\"\n  chmod 600 \"$KEY\"\n  echo \"Self-signed certificate generated at $CRT with key $KEY\"\nelse\n  echo \"ERROR: openssl is not available in the container; cannot generate self-signed certificate.\" >&2\n  exit 1\nfi\n",
+      "mode": "0755",
+      "owner": "root:root",
+      "backup": true
+    }
+  ],
+  "steps": [],
+  "validation": {},
+  "rollback": {},
+  "_validation_errors": [
+    "nginx validation is missing a required HTTP 200 health check for the benchmark endpoint."
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "meta": {
+    "run_id": "bdcc0424-6fba-46c2-bc1d-ea72519e6bbe",
+    "timestamp": "2026-04-20T22:49:38.211804Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx/vpx-tools are CLI codec utilities; for high-performance SIMD and no daemonization, bare-metal is required. Ubuntu 22.04 uses apt for native install; Docker is unnecessary for a non-service tool.",
+    "tool_type": "cli"
+  },
+  "parameters": [
+    {
+      "name": "codec",
+      "category": "critical",
+      "value": "vp9",
+      "location": "command-line",
+      "format": "--codec=vp9"
+    },
+    {
+      "name": "threads",
+      "category": "critical",
+      "value": "12",
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "deadline",
+      "category": "critical",
+      "value": "realtime",
+      "location": "command-line",
+      "format": "--deadline=good"
+    },
+    {
+      "name": "cpu-used",
+      "category": "critical",
+      "value": "9",
+      "location": "command-line",
+      "format": "--cpu-used=8"
+    },
+    {
+      "name": "tile-columns",
+      "category": "critical",
+      "value": 4,
+      "location": "command-line",
+      "format": "--tile-columns=1"
+    },
+    {
+      "name": "row-mt",
+      "category": "critical",
+      "value": "1",
+      "location": "command-line",
+      "format": "--row-mt=1"
+    },
+    {
+      "name": "arnr-strength",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-strength=0"
+    },
+    {
+      "name": "arnr-maxframes",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--arnr-maxframes=0"
+    },
+    {
+      "name": "resize-allowed",
+      "category": "recommended",
+      "value": "0",
+      "location": "command-line",
+      "format": "--resize-allowed=0"
+    },
+    {
+      "name": "end-usage",
+      "category": "recommended",
+      "value": "vbr",
+      "location": "command-line",
+      "format": "--end-usage=vbr"
+    },
+    {
+      "name": "passes",
+      "category": "recommended",
+      "value": "1",
+      "location": "command-line",
+      "format": "--passes=1"
+    }
+  ],
+  "config_files": [],
+  "steps": [],
+  "validation": {},
+  "rollback": {}
+}

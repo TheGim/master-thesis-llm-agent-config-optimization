@@ -1,0 +1,155 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-21T00:07:30.319439Z",
+    "source_run_id": "cbc6ab59-04fc-40cd-ac9a-ffa969243041"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx provides on-demand encoder/decoder tools and a codec library; it is not a long-running service. Bare-metal avoids container overhead and is preferred for high-performance encoding.",
+    "prerequisites": [
+      "libvpx7",
+      "libvpx-dev",
+      "libvpx-tools",
+      "build-essential",
+      "nasm",
+      "yasm",
+      "pkg-config",
+      "git"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable highest quality preset to prioritize encode speed for the high-performance profile."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "threads",
+        "proposed": 12,
+        "reason": "Use all 12 logical CPUs to maximize parallelism and throughput."
+      },
+      {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable column tiling to increase multi-threaded throughput (especially for VP9)."
+      },
+      {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Disable or minimize ARNR filtering to reduce computation and increase speed."
+      },
+      {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Set ARNR max frames to 0 to disable temporal filtering for faster encoding."
+      },
+      {
+        "name": "rowTiling",
+        "proposed": 1,
+        "reason": "Enable row-based tiling to provide more parallel work for threads at higher resolutions."
+      },
+      {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Disable dynamic resizing to avoid extra processing and keep a stable, fast pipeline."
+      },
+      {
+        "name": "constantBitrate",
+        "proposed": 0,
+        "reason": "Prefer VBR over CBR to reduce rate-control overhead and improve speed."
+      },
+      {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "Use single-pass encoding to minimize processing time."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "vpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.log",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv (WSL2)",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Is WSL2 acceptable for the 'bare-metal' high-performance goal, or must this run on native Linux?",
+    "Target codec: VP8 or VP9?",
+    "Target resolutions, frame rates, and content characteristics (e.g., 1080p, 4K, 24/30/60 fps)?",
+    "Quality/bitrate targets: CRF vs fixed bitrate, acceptable variability, max bitrate caps?",
+    "Usage mode: CLI tools (vpxenc/vpxdec) only, or linking libvpx in an application?",
+    "Number of concurrent encodes vs threads-per-encode strategy on 12 logical CPUs?",
+    "Acceptable latency constraints (e.g., is low-latency required; can lag-in-frames be used)?",
+    "Whether high bit depth (10/12-bit) is required?",
+    "Exact libvpx version requirements; is distro libvpx7 sufficient or is latest source build needed?",
+    "Filesystem paths for input/output; will /mnt/* (Windows mounts) be used or the Linux filesystem?",
+    "Parameter-to-flag mapping expectations (e.g., 'bestQuality', 'columnTiling', 'rowTiling', 'arnr*') to actual vpxenc flags?",
+    "Tolerance for quality loss from high --cpu-used and disabled temporal filtering?",
+    "Thermal/cooling headroom and Windows power plan settings during sustained loads",
+    "Security/update policy for libvpx (handling of CVEs and performance patches)"
+  ],
+  "risks": [
+    "WSL2 is not true bare-metal; potential performance, I/O, and timer overhead; Windows host activity can interfere.",
+    "Ubuntu 22.04 libvpx7 may lack latest performance optimizations or security fixes compared to upstream.",
+    "Proposed parameter names do not directly map to libvpx flags; misconfiguration could silently fall back to defaults and reduce performance.",
+    "ARNR controls apply to VP8; if using VP9 they may be ignored; VP9 tiling requires numeric powers-of-two (tile-columns) and enabling row-mt explicitly.",
+    "12 threads may not fully saturate for lower resolutions; excessive threading can add overhead and reduce efficiency.",
+    "Writing inputs/outputs to /mnt/* under WSL2 can significantly degrade I/O performance vs the Linux filesystem.",
+    "Background processes (e.g., node, unknown services on ports 80/443/8080, Docker) may contend for CPU and memory.",
+    "Only 4 GB swap; multiple concurrent encodes risk OOM or swap thrash under memory pressure.",
+    "Windows power management or thermal throttling may reduce sustained clocks, harming throughput.",
+    "Single-pass VBR can overshoot bitrate and violate bandwidth caps if any are required.",
+    "Non-deterministic scheduling under WSL2 can affect latency-sensitive or real-time encoding.",
+    "Suboptimal build (e.g., missing NASM/AVX2 paths) would leave performance on the table."
+  ],
+  "next_steps": [
+    "Confirm environment choice (native Linux vs WSL2). If WSL2 is used, set Windows power plan to High/Ultimate Performance and keep workloads off /mnt/*.",
+    "Install/verify packages: sudo apt-get update && sudo apt-get install -y libvpx7 libvpx-dev libvpx-tools build-essential nasm yasm pkg-config git",
+    "Verify installation and versions: dpkg -l | grep libvpx && pkg-config --modversion vpx && vpxenc --version",
+    "If maximum performance is required, build latest libvpx from source with NASM/AVX2: clone upstream, configure with --as=nasm --enable-runtime-cpu-detect --enable-vp9-highbitdepth (if needed), then make -j12 and test.",
+    "Clarify codec (VP8 vs VP9), target resolutions/fps, bitrate/CRF goals, and latency constraints.",
+    "Define and validate parameter-to-flag mapping and create presets:",
+    "  - VP9: --cpu-used=8-9 --row-mt=1 --threads=12 --tile-columns=2-4 (resolution-dependent) --tile-rows=1-2 --end-usage=vbr --passes=1 [--lag-in-frames=0 if low-latency].",
+    "  - VP8: --cpu-used=8-16 --threads=12 --arnr-maxframes=0 --arnr-strength=0 --end-usage=vbr --passes=1.",
+    "Benchmark with representative clips; record fps/quality; tune tile-columns/rows and --cpu-used for best throughput/quality trade-off.",
+    "Decide concurrency strategy: number of parallel encodes vs threads-per-encode; consider taskset/cpuset and nice/ionice to isolate and prioritize workloads.",
+    "Ensure inputs/outputs reside on the Linux filesystem (e.g., under /home) to avoid WSL mount I/O penalties; validate disk throughput.",
+    "Monitor memory and swap during stress tests; increase swap to 8–16 GB if running multiple parallel encodes, or limit concurrency.",
+    "Investigate and stop unnecessary background services (e.g., those on ports 80/443/8080, Docker) during performance runs.",
+    "Monitor thermals and sustained clocks during long encodes; adjust cooling or host power settings as needed.",
+    "Establish an update policy to track libvpx security advisories and performance updates; schedule periodic re-benchmarks after upgrades."
+  ]
+}

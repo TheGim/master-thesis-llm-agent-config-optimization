@@ -1,0 +1,176 @@
+{
+  "meta": {
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-19T21:50:05.646543Z",
+    "source_run_id": "345767d2-7352-49c9-b5c7-968b1111d376"
+  },
+  "deployment": {
+    "tool_type": "service",
+    "mode": "docker-compose",
+    "rationale": "PostgreSQL is a long-running database service; Docker is available, and docker-compose provides isolated, reproducible, conflict-free deployment suited for high-performance tuning.",
+    "prerequisites": [
+      "docker-ce (or docker.io) installed and running",
+      "docker-compose-plugin (Docker Compose v2)",
+      "Dedicated data directory/volume on fast storage",
+      "Firewall rule to allow TCP 5432 if remote access is needed"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "workers": 20,
+      "affinity": "2-11"
+    },
+    "memory": {
+      "cache_mb": 3072,
+      "limits": "12g"
+    },
+    "network": {
+      "ports": [
+        5432
+      ],
+      "backlog": 2048,
+      "keepalive": 60
+    },
+    "storage": {
+      "fs": "xfs",
+      "mount_opts": [
+        "noatime",
+        "nodiratime",
+        "inode64",
+        "logbufs=8"
+      ],
+      "logs_path": "/var/lib/postgresql/data/log"
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "fsync",
+        "proposed": 0,
+        "reason": "Disable WAL fsync to maximize throughput; trades durability for performance, helpful under high iowait."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "synchronousCommit",
+        "proposed": 0,
+        "reason": "Asynchronous commits reduce latency and WAL flushes, improving throughput for high-performance workloads."
+      },
+      {
+        "name": "trackActivities",
+        "proposed": 0,
+        "reason": "Disable per-session activity tracking to cut CPU and memory overhead on busy systems."
+      },
+      {
+        "name": "trackCounts",
+        "proposed": 0,
+        "reason": "Disable table/index stats counting to reduce background overhead and contention for maximum throughput."
+      },
+      {
+        "name": "fullPageWrites",
+        "proposed": 0,
+        "reason": "Reduce WAL volume and write amplification by skipping full-page images; improves IO performance at crash-safety cost."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "postgres",
+    "caps": [],
+    "tls": {
+      "enable": true,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/lib/postgresql/data/log/postgresql-access.csv",
+      "error_log": "/var/lib/postgresql/data/log/postgresql-error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": true,
+      "endpoint": "http://0.0.0.0:9187/metrics"
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Is this deployment for production or benchmarking only (tolerance for data loss)?",
+    "Required PostgreSQL major version and image base (e.g., postgres:16-bookworm)",
+    "High availability/replication requirements (none, async, sync) and RTO/RPO targets",
+    "Backup/PITR requirements and destination (object storage, NFS, local) and retention",
+    "Workload profile (OLTP vs OLAP), expected concurrent connections, TPS, read/write ratio",
+    "Anticipated dataset size, growth rate, and WAL volume/day",
+    "Whether WSL2 is the intended production environment or just a developer/staging host",
+    "Can we provision an XFS filesystem with specified mount options on the target disk within WSL2?",
+    "Which physical/virtual disk should host PGDATA and pg_wal (e.g., sdf?) and its performance (NVMe/SATA/Cloud)?",
+    "Whether Docker data and bind mounts will reside on Linux FS inside WSL2 vs Windows paths (/mnt/c)",
+    "Network exposure needs for 5432, firewall policy, and allowed CIDRs",
+    ".wslconfig resource limits (memory, processors, swap) and whether they align with planned 12g usage",
+    "Acceptance of core pinning (cpuset 2-11) and reservation of cores 0-1 for the host/other services",
+    "Logging requirements (stdout vs file), retention, and centralization",
+    "Is disabling track_counts acceptable knowing it disables autovacuum? If not, what vacuum strategy is required?",
+    "Is disabling track_activities acceptable given observability loss? What monitoring is required?",
+    "Target checkpoint frequency and acceptable crash recovery time",
+    "Requirement for data checksums at initdb",
+    "TLS requirement for client connections and certificate management approach",
+    "Ability to set necessary sysctls under WSL2/Docker (somaxconn, TCP keepalive) and persistence method",
+    "Use of connection pooling (pgbouncer) and target max_connections",
+    "Required extensions (e.g., pg_stat_statements) which may conflict with disabled tracking",
+    "Maintenance windows and vacuum/analyze policies",
+    "Whether current heavy disk stressors (stress-ng-hdd) reflect production conditions"
+  ],
+  "risks": [
+    "fsync=off, full_page_writes=off, and synchronous_commit=off can cause irrecoverable data loss and torn pages on crash/power loss; especially unsafe on virtualized/WSL2/Docker storage",
+    "track_counts=off disables autovacuum, risking table bloat, xid wraparound, and severe performance degradation over time",
+    "track_activities=off removes critical observability (pg_stat_activity), hindering troubleshooting and incident response",
+    "WSL2 I/O and durability semantics differ from native Linux; Windows host shutdown/hibernate can lose buffered writes; not recommended for production databases",
+    "Current high iowait and active stress-ng-hdd will severely degrade Postgres performance and invalidate benchmarks",
+    "Using Windows bind mounts (/mnt/c/...) for PGDATA/pg_wal leads to very poor performance and questionable fsync semantics",
+    "Planned XFS mount options may be unavailable in WSL2 or for Docker volumes; mismatch with actual ext4/overlayfs changes performance and crash behavior",
+    "No Docker cgroup memory limit with 12g intended usage may trigger host swapping/OOM; WSL2 swap already >50% utilized",
+    "Insufficient Docker shared memory (default /dev/shm 64MB) can cause Postgres startup failures or constrained shared_buffers",
+    "Setting max_worker_processes/workers=20 on 12 vCPUs risks oversubscription; CPU pinning without proper isolation may still contend with host processes",
+    "Network backlog and TCP keepalive tuning may be ignored or blocked in containers/WSL2, reducing expected benefits",
+    "Writing logs to the data volume increases I/O amplification and storage churn; unmanaged growth risks disk fill",
+    "No defined backups/PITR; any corruption or operator error could be catastrophic",
+    "Exposing 5432 without strict pg_hba.conf and firewall rules is a security risk",
+    "Unspecified Postgres version leads to inconsistent defaults (e.g., wal_compression, checksum support) and tuning mismatch",
+    "Transparent Huge Pages and hugepages tuning may be constrained under WSL2, leaving performance on the table",
+    "Unmounted large disk (sdf) may cause accidental use of root/overlay storage for data, risking capacity/performance issues",
+    "Docker Desktop/WSL2 updates or resets can interrupt services or change storage locations",
+    "overlay2 layered filesystem increases write amplification; WAL on overlay2 can be a bottleneck without a dedicated volume",
+    "Clock/time sync anomalies in a VM can affect autovacuum thresholds and monitoring accuracy"
+  ],
+  "next_steps": [
+    "Decide and document durability profile; for any production use, set fsync=on, full_page_writes=on, synchronous_commit=on; reserve unsafe settings for disposable benchmarks",
+    "Select and pin a PostgreSQL major version (prefer latest stable, e.g., 16) and official Debian-based image; record image digest",
+    "Provision storage on a Linux filesystem inside WSL2: avoid Windows bind mounts; either create an XFS filesystem (mkfs.xfs) on the chosen disk with noatime,nodiratime,inode64,logbufs=8 and bind-mount it, or use Docker named volumes stored in the WSL2 Linux VHDX",
+    "Create a separate volume/path for pg_wal to reduce write amplification and isolate hotspots",
+    "Define docker-compose resources: cpuset=\"2-11\", shm_size=\"4g\", ulimits (nofile=1048576,nproc=unlimited), mem_limit=\"12g\" (and reservation), restart policy=always",
+    "Tune Postgres: shared_buffers≈3GB, effective_cache_size≈10GB, work_mem based on concurrency, maintenance_work_mem high for maintenance, wal_compression=on, checkpoint_timeout=15-30m, checkpoint_completion_target=0.9, increase max_wal_size; revisit after workload profiling",
+    "If track_counts must be off for a benchmark, disable autovacuum explicitly and schedule manual vacuums; otherwise keep track_counts=on for any persistent service",
+    "Keep track_activities=on in non-benchmark environments to retain observability; enable pg_stat_statements for query insights",
+    "Set sysctls for networking where supported: net.core.somaxconn=2048, tcp_keepalive_time=60, tcp_keepalive_intvl=10, tcp_keepalive_probes=6; verify they apply under WSL2",
+    "Harden network access: set listen_addresses, configure pg_hba.conf with least privilege, enable SCRAM auth, and apply host firewall rules for port 5432",
+    "Establish backups and recovery: deploy pgBackRest/Barman, configure base backups and WAL archiving, and perform a full restore test",
+    "Add monitoring: postgres_exporter for Prometheus, container healthchecks, log shipping to centralized system; set alerts for bloat, replication lag, checkpoints, and disk usage",
+    "Set Docker volume/log strategy: prefer logging to stdout/stderr with rate controls; if file logging is required, rotate aggressively and place logs outside pg_wal hot path",
+    "Configure graceful shutdown in compose (stop_grace_period) to allow checkpoints on termination",
+    "Tune WSL2 resources via .wslconfig (memory>=14GB, processors=12, swap size and swappiness) to support the planned limits; disable Windows hibernation/fast startup for durability",
+    "Remove competing disk stressors (e.g., stress-ng-hdd) during performance validation; gather clean baseline metrics",
+    "Validate with pgbench/real workload; measure TPS, latency, WAL rate, checkpoint behavior; iterate on config before production",
+    "Confirm that XFS mount options and Docker volume mappings persist across reboots under WSL2; document recovery and remount steps",
+    "Decide on connection pooling (pgbouncer) and target max_connections; size work_mem accordingly",
+    "Plan maintenance: vacuum/analyze strategy, autovacuum thresholds, reindex cadence; set alerts for autovacuum_freeze_max_age"
+  ]
+}

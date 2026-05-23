@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "target": "postgresql",
+    "mode": "baseline"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "tool_type": "service"
+  },
+  "parameters": [],
+  "config_files": [
+    {
+      "path": "postgresql.conf",
+      "type": "postgresql",
+      "content": "# PostgreSQL configuration for baseline random sampling\n# Parameters from Feature Model: postgresql-evo\n\n# Connection settings\nlisten_addresses = '*'\nport = 5432\nmax_connections = 100\n\n# Binary options from Feature Model\nfsync = off\nsynchronous_commit = off\nfull_page_writes = on\ntrack_activities = on\ntrack_counts = on\n\n# One-hot encoded options (default values)\nshared_buffers = 64MB\ntemp_buffers = 2MB\nwork_mem = 1024kB\n\n# Required settings\nlogging_collector = off\nlog_destination = 'stderr'\n"
+    }
+  ]
+}

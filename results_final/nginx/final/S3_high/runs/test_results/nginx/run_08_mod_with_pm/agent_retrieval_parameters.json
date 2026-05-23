@@ -1,0 +1,297 @@
+{
+  "meta": {
+    "run_id": "14c7d923-2da0-4b15-962c-f6e726b9572d",
+    "timestamp": "2026-04-24T03:41:22.852880Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_08_mod_with_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "keepalive": {
+      "name": "keepalive",
+      "category": "critical",
+      "plan_entry": {
+        "name": "keepalive",
+        "proposed": 1,
+        "reason": "Enable HTTP keep-alives to reduce handshakes; aligns with 30s keepalive sizing for high-performance."
+      },
+      "queries": [
+        "nginx keepalive_timeout keepalive_requests http module performance",
+        "ngx_http_upstream_keepalive_module nginx upstream keepalive"
+      ],
+      "summary": {
+        "name": "keepalive",
+        "category": "critical",
+        "summary": "Enables and sizes persistent upstream connection caching per worker (in upstream context), allowing HTTP/1.1/TLS connections to be reused for multiple requests. This reduces TCP/TLS handshakes, cuts latency and CPU overhead, and improves throughput.",
+        "guidance": "For high-performance, enable upstream keepalive and size it to expected concurrency and backend limits. Typical starting points are 32–128 idle connections per worker per upstream; raise cautiously only if backends and file descriptors allow. Pair with reasonable lifetimes to avoid stale connections and memory growth: set a short keepalive_time (around 30s is a good high-performance default) and cap reuse with keepalive_requests to periodically recycle connections. Ensure proxy_http_version 1.1 and appropriate Connection headers so reuse actually occurs; monitor backend connection counts and worker RSS/file-descriptor usage, then tune. Keep values lower if you have many upstream blocks to avoid multiplying idle sockets across workers.",
+        "risks": [
+          "Too many idle connections can exhaust file descriptors and increase memory (per-connection buffers), degrading performance.",
+          "Backends with low connection limits may be overloaded or refuse new connections when caches are large.",
+          "Long lifetimes increase chances of stale/NAT-timed-out connections, causing resets or retries on reuse.",
+          "Per-worker caches can create uneven backend utilization if sized too high relative to traffic.",
+          "Prolonged keep-alives can delay graceful worker shutdown and keep CPUs active unnecessarily, hurting energy efficiency.",
+          "Misconfiguration (e.g., missing HTTP/1.1 to upstream or conflicting Connection headers) prevents reuse, yielding overhead without benefit."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "tls": {
+      "name": "tls",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "tls",
+        "proposed": 1,
+        "reason": "Serve secure traffic on 9443; CPU supports AES-NI for fast TLS and model shows significant impact."
+      },
+      "queries": [
+        "nginx TLS configuration ssl_certificate ECDSA RSA dual certificate",
+        "nginx http2 configuration listen http2 ssl",
+        "nginx http3 quic configuration official docs",
+        "nginx OCSP stapling ssl_stapling ssl_trusted_certificate",
+        "nginx ssl_ciphers TLSv1.3 AES-GCM CHACHA20 configuration"
+      ],
+      "summary": {
+        "name": "tls",
+        "category": "recommended",
+        "summary": "Enable TLS termination on NGINX to serve HTTPS on port 9443. Use TLSv1.3 (with TLSv1.2 fallback if needed), enable HTTP/2 and optionally QUIC, and tune ciphers and session resumption to maximize throughput and reduce CPU usage, leveraging AES‑NI where available.",
+        "guidance": "- Server listener: use listen 9443 ssl; then enable HTTP/2 with the http2 directive (the listen http2 parameter is deprecated). To offer HTTP/3, add a UDP listener with the quic parameter on the same port and ensure firewall allows UDP 9443.\n- Certificates: configure ssl_certificate and ssl_certificate_key. For best performance and compatibility, present both ECDSA and RSA certificates (two cert/key pairs); ECDSA is faster for most clients.\n- Protocols: set ssl_protocols TLSv1.3 TLSv1.2 (prefer TLSv1.3; only include TLSv1.2 if required by clients). Avoid legacy protocols.\n- Ciphers: prefer AEAD suites. On AES‑NI capable CPUs, prioritize AES-GCM; include ChaCha20-Poly1305 as a fallback for devices without AES acceleration. Keep ssl_prefer_server_ciphers on for TLSv1.2 and restrict to modern ECDHE suites. TLSv1.3 uses its own fixed cipher set by default.\n- Curves: prefer X25519 with secp256r1 as fallback (ssl_ecdh_curve X25519:secp256r1) for fast ECDHE.\n- Session resumption: enable and size ssl_session_cache (for example, shared:TLS:50m) and a sensible ssl_session_timeout (e.g., 1h) to cut CPU per handshake and reduce energy use. If using ssl_session_tickets, rotate keys securely; otherwise disable tickets.\n- OCSP stapling: enable ssl_stapling and ssl_stapling_verify and configure a resolver to reduce client validation latency and save CPU cycles.\n- HTTP/2/QUIC tuning: enable http2 for multiplexing; with QUIC, ensure proper UDP buffers and PMTU, and advertise Alt-Svc for discovery.\n- If proxying to HTTPS upstreams: enable proxy_ssl_server_name on (SNI), set proxy_ssl_protocols TLSv1.2 TLSv1.3, keep proxy_ssl_session_reuse on to reduce upstream handshakes, and enforce validation with proxy_ssl_verify on plus proxy_ssl_trusted_certificate and appropriate proxy_ssl_ciphers.\n- Bind only necessary interfaces and consider reuseport where appropriate to scale listeners under high connection rates.",
+        "risks": [
+          "Over-restricting to TLSv1.3 may break older clients; allowing weak protocols/ciphers harms security and can degrade performance.",
+          "Using deprecated listen http2 parameter may lead to unexpected behavior; prefer the http2 directive.",
+          "QUIC/HTTP3 requires UDP 9443 and proper MTU/queues; misconfiguration can cause connection failures or higher packet loss.",
+          "Absent or misconfigured session resumption increases CPU usage and latency under load, impacting throughput and energy efficiency.",
+          "Enabling session tickets without secure rotation can weaken forward secrecy if keys leak.",
+          "OCSP stapling without a working resolver or with strict verification can delay or fail handshakes.",
+          "Proxying to HTTPS upstreams without certificate verification (proxy_ssl_verify off) risks MITM; enabling verification without trusted CAs will break upstream connectivity."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "ecdsaCertificate": {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "ecdsaCertificate",
+        "proposed": 1,
+        "reason": "Use ECDSA for faster handshakes and lower CPU per connection on modern clients."
+      },
+      "queries": [
+        "nginx TLS configuration ssl_certificate ECDSA RSA dual certificate",
+        "nginx OCSP stapling ssl_stapling ssl_trusted_certificate"
+      ],
+      "summary": {
+        "name": "ecdsaCertificate",
+        "category": "recommended",
+        "summary": "Use an ECDSA server certificate (preferably P-256) so NGINX completes TLS handshakes with lower CPU cost and latency on modern clients; optionally serve a dual (ECDSA + RSA) chain for broad compatibility.",
+        "guidance": "- Obtain/generate an ECDSA P-256 (secp256r1) certificate and key; avoid P-384 unless policy requires it.\n- Configure the ECDSA pair with ssl_certificate and ssl_certificate_key. For maximum client compatibility, also configure an RSA pair after the ECDSA pair so NGINX can select per client capability.\n- Prefer curves that are fast and widely supported for ECDHE: set ssl_ecdh_curve to include X25519 and secp256r1 (e.g., X25519:secp256r1) if your OpenSSL/OS supports them.\n- Ensure TLS 1.2 and 1.3 are enabled; include ECDSA suites for TLS 1.2 and leave TLS 1.3 defaults (CHACHA20/AES-GCM) intact.\n- Install the full intermediate chain for the ECDSA certificate to avoid fallback to RSA or handshake failures.\n- Benchmark and verify with ssllabs.com and openssl s_client to confirm the ECDSA path is negotiated by modern clients and RSA is used only by legacy ones.\n- Monitor CPU per handshake and handshake rate; ECDSA should reduce per-connection CPU and energy, especially at high connection churn.",
+        "risks": [
+          "Legacy clients without ECDSA support will fail if only an ECDSA certificate is offered; provide a parallel RSA certificate for compatibility.",
+          "Using P-384 or uncommon curves can increase CPU cost and reduce client support compared to P-256.",
+          "Mismatched certificate/key types (EC vs RSA) will prevent NGINX from starting or reloading.",
+          "Omitting required intermediates in the ECDSA chain can cause verification failures on clients.",
+          "If ssl_ecdh_curve excludes widely supported fast curves (X25519/secp256r1), handshake performance may degrade."
+        ],
+        "confidence": "low"
+      }
+    },
+    "processCount": {
+      "name": "processCount",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "processCount",
+        "proposed": 8,
+        "reason": "12 logical CPUs available; use the model’s max (8) to increase concurrency while staying within observed range."
+      },
+      "queries": [],
+      "summary": {
+        "name": "processCount",
+        "category": "recommended",
+        "summary": "Sets the number of Nginx worker processes (maps to worker_processes). Increasing it lets Nginx exploit multiple CPU cores for higher throughput and lower latency under heavy load; too many workers can add context-switch overhead and contention.",
+        "guidance": "For high-performance on a 12-CPU host, start with 8 workers (or use auto if available) and validate with load tests. Ensure complementary settings: sufficiently high worker_connections, appropriate file descriptor limits (worker_rlimit_nofile/ulimit), and consider reuseport to reduce accept lock contention at higher worker counts. In containers/VMs, align the value with cgroup/affinity limits rather than host CPU count. Optionally pin workers (worker_cpu_affinity) on NUMA/multi-socket systems to improve cache locality. Monitor CPU utilization, run-queue length, p95–p99 latency, and energy/thermal headroom; adjust up/down to balance throughput, tail latency, and efficiency.",
+        "risks": [
+          "Oversubscription increases context switching and cache thrash, reducing throughput and wasting energy.",
+          "Under-provisioning concentrates work on few workers, increasing queueing and tail latency under load.",
+          "Listen socket contention (accept mutex) without reuseport at higher worker counts, limiting scalability.",
+          "Higher per-worker memory and file descriptor usage; may hit OS limits if not raised accordingly.",
+          "Ignoring container/cgroup CPU quotas or affinity can cause noisy-neighbor contention and unstable performance.",
+          "On NUMA/multi-socket systems, poor CPU locality without affinity can degrade performance.",
+          "Diminishing returns beyond physical core count, especially for I/O-bound or upstream-limited workloads."
+        ],
+        "confidence": "low"
+      }
+    },
+    "sendfile": {
+      "name": "sendfile",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "sendfile",
+        "proposed": 1,
+        "reason": "Zero-copy file transfers on ext4 to reduce CPU and improve static file throughput."
+      },
+      "queries": [
+        "nginx sendfile tcp_nopush tcp_nodelay directives"
+      ],
+      "summary": {
+        "name": "sendfile",
+        "category": "recommended",
+        "summary": "Enables kernel sendfile() for zero-copy disk-to-socket transfers, reducing CPU and memory copies and improving static file throughput and efficiency.",
+        "guidance": "Enable sendfile on for high-performance static file delivery from local filesystems (e.g., ext4/xfs). Combine with tcp_nopush on (Linux uses TCP_CORK) to coalesce headers and the first file chunk, and consider sendfile_max_chunk (e.g., 512k–2m) to prevent a single large transfer from monopolizing a worker and to improve latency fairness. Measure effects under production-like load; expect lower CPU per byte and higher throughput for large static assets. If using directio for very large files, note it disables sendfile for those files; evaluate which path (page cache + sendfile vs direct I/O) is better for your workload. On network filesystems (NFS/SMB) or uncommon filesystems, validate performance and stability—disable sendfile if you observe anomalies. For TLS traffic, sendfile may not be used in many setups (benefit limited); verify with logs/metrics. No benefit for dynamically generated responses.",
+        "risks": [
+          "Large transfers can starve event loop/other requests without sendfile_max_chunk tuning, increasing tail latency.",
+          "Limited or no effect for TLS connections in many environments, reducing expected gains.",
+          "Potential regressions or kernel/FS quirks on network or exotic filesystems (e.g., NFS/SMB); may require disabling.",
+          "Interacts with directio and some AIO modes; those can disable sendfile for affected files.",
+          "Minimal/negative benefit for tiny responses or heavily CPU-bound filters (e.g., on-the-fly compression).",
+          "Packetization inefficiencies if tcp_nopush is not enabled alongside sendfile."
+        ],
+        "confidence": "high"
+      }
+    },
+    "multiAccept": {
+      "name": "multiAccept",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "multiAccept",
+        "proposed": 1,
+        "reason": "Accept multiple connections per event loop tick to handle large backlog (16384) efficiently."
+      },
+      "queries": [
+        "nginx worker_processes worker_cpu_affinity events module documentation",
+        "nginx accept_mutex multi_accept worker_connections epoll"
+      ],
+      "summary": {
+        "name": "multiAccept",
+        "category": "recommended",
+        "summary": "Controls whether an NGINX worker accepts multiple new connections per event-loop iteration. When enabled, a worker drains the listen backlog quickly, improving connection ramp-up under heavy load.",
+        "guidance": "Set in the events context: events { multi_accept on; }. For high-performance ingress with a large listen backlog and high connection churn, enable it to reduce accept latency and backlog growth. Ensure worker_connections and OS fd limits are high enough to absorb bursts, and align with listen backlog and net.core.somaxconn. Consider using accept_mutex on or listen ... reuseport to keep load balanced across workers; with accept_mutex off and no reuseport, one worker may accept disproportionately many connections. Monitor active/accepts, backlog (ss -ltn), CPU, TLS handshakes, and error logs after enabling. If you see worker imbalance or latency spikes for in-flight requests, consider disabling multi_accept or enabling reuseport/accept_mutex to restore fairness.",
+        "risks": [
+          "Burst acceptance can starve existing requests temporarily (event-loop latency spikes).",
+          "Uneven load across workers without reuseport or with suboptimal accept_mutex settings.",
+          "Short spikes in concurrency can exhaust worker_connections/file descriptors and memory.",
+          "Higher instantaneous CPU usage (e.g., TLS handshakes), potentially increasing power draw.",
+          "Can amplify impact of connection floods if other rate/connection limits are not in place (limit_conn, syncookies, etc.)."
+        ],
+        "confidence": "low"
+      }
+    },
+    "tcpNoDelay": {
+      "name": "tcpNoDelay",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "tcpNoDelay",
+        "proposed": 1,
+        "reason": "Reduce latency for small responses by disabling Nagle’s algorithm on keep-alive connections."
+      },
+      "queries": [
+        "nginx sendfile tcp_nopush tcp_nodelay directives",
+        "docker compose sysctls net.core.somaxconn tcp_max_syn_backlog",
+        "linux tcp backlog somaxconn tcp_max_syn_backlog documentation",
+        "linux tcp_fin_timeout sysctl documentation"
+      ],
+      "summary": {
+        "name": "tcpNoDelay",
+        "category": "recommended",
+        "summary": "Enables TCP_NODELAY (disables Nagle’s algorithm) to reduce latency for small/interactive responses. In nginx it’s applied when a connection becomes keep-alive, and is also enabled on SSL, unbuffered proxying, and WebSocket proxying. Default: on.",
+        "guidance": "Keep tcp_nodelay on for high-performance, low-latency workloads and APIs with many small responses or interactive traffic. Use at http/server/location scope as needed; it is applied automatically on keep-alive, TLS, unbuffered proxy, and WebSocket connections. For large file transfers with sendfile, pair with tcp_nopush on to coalesce payloads efficiently while still benefiting from low-latency behavior on subsequent small writes. Only consider turning it off (allowing Nagle) if you have measured improvements in bulk throughput on high-latency links with many tiny writes, and confirm no user-visible latency regressions. Validate impact with packet and CPU profiling, especially under high concurrency.",
+        "risks": [
+          "Increased small-packet bursts can raise CPU usage, NIC interrupts, and power consumption under load.",
+          "Potential lower throughput on high-latency or constrained networks due to reduced packet coalescing.",
+          "Higher packet/ACK overhead may stress congested networks or slow clients.",
+          "Disabling it (off) can introduce head-of-line latency for small writes due to Nagle’s delays.",
+          "Incorrectly combining with sendfile without tcp_nopush may reduce efficiency for large responses."
+        ],
+        "confidence": "high"
+      }
+    },
+    "tcpNoPush": {
+      "name": "tcpNoPush",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "tcpNoPush",
+        "proposed": 1,
+        "reason": "Coalesce packet headers for larger writes, improving throughput on large/static responses."
+      },
+      "queries": [
+        "nginx sendfile tcp_nopush tcp_nodelay directives",
+        "docker compose sysctls net.core.somaxconn tcp_max_syn_backlog",
+        "linux tcp backlog somaxconn tcp_max_syn_backlog documentation",
+        "linux tcp_fin_timeout sysctl documentation"
+      ],
+      "summary": {
+        "name": "tcpNoPush",
+        "category": "recommended",
+        "summary": "Enables TCP_NOPUSH (FreeBSD) / TCP_CORK (Linux) so nginx coalesces HTTP headers and file data into full packets when sendfile is used, improving throughput and reducing per-packet overhead for large/static responses.",
+        "guidance": "Enable tcp_nopush on hosts serving large static files and only together with sendfile on; it is effective only when sendfile is in use and primarily on Linux/FreeBSD. Keep tcp_nodelay at its default on to avoid added latency for keep-alive control frames and interactive traffic. For very large files, consider sendfile_max_chunk (e.g., 1m) to prevent a single connection from monopolizing a worker. Expect little or no benefit for small responses, dynamic/gzipped-on-the-fly content, unbuffered proxying, WebSockets, or TLS connections (sendfile is not used over TLS). Validate kernel/OS support and test under production-like load; monitor packets-per-second, CPU (sys), retransmits, and tail latency. Place the directive at the http/server/location level where large static assets are served.",
+        "risks": [
+          "Can increase latency for small or interactive responses by delaying sends until packets are full.",
+          "No effect (or ignored) without sendfile, on non-Linux/FreeBSD platforms, or over TLS where sendfile is not used.",
+          "May interact poorly with streaming/chunked or unbuffered proxying workloads that rely on immediate flushes.",
+          "If not combined with sendfile_max_chunk, long transfers can monopolize a worker, impacting concurrency.",
+          "Misconfiguration can mask Nagle-related latency issues if tcp_nodelay is disabled elsewhere."
+        ],
+        "confidence": "high"
+      }
+    },
+    "serverCache": {
+      "name": "serverCache",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "serverCache",
+        "proposed": 1,
+        "reason": "Leverage 3 GB cache sizing to reduce upstream and disk reads and improve hit ratios."
+      },
+      "queries": [
+        "nginx proxy_cache_path keys_zone tuning",
+        "nginx open_file_cache performance tuning directives",
+        "nginx ssl_ciphers TLSv1.3 AES-GCM CHACHA20 configuration"
+      ],
+      "summary": {
+        "name": "serverCache",
+        "category": "recommended",
+        "summary": "Enable NGINX reverse-proxy response caching (proxy_cache) with an on-disk cache sized to ~3 GB to improve hit ratio, reduce upstream load, and cut latency and I/O.",
+        "guidance": "1) Define a cache path and index zone sized for the workload, and cap data size: proxy_cache_path /data/nginx/cache levels=1:2 keys_zone=mycache:64m max_size=3g inactive=1h min_free=5% loader_files=200 loader_threshold=300 use_temp_path=off;. Adjust keys_zone (shared memory for metadata) based on expected key count; 32–128m is common for multi-GB caches. 2) Enable caching in the desired scope: in server/location blocks set proxy_cache mycache;. 3) Control what is cached: keep proxy_cache_methods GET HEAD; (default also includes GET/HEAD). Use proxy_cache_min_uses 1; (default) or raise if needed to avoid caching rarely requested items. Set proxy_cache_valid by status/time for TTLs, and use proxy_no_cache/proxy_cache_bypass with conditions (e.g., cookies, Authorization) to avoid caching private or dynamic content. 4) Protect capacity and stability: ensure max_size and min_free are set to prevent disk exhaustion; use levels to avoid directory bloat; place cache on fast storage with sufficient IOPS and inodes. 5) Monitor and refine: track hit/miss and eviction rates; grow keys_zone or max_size if eviction is high; tune inactive to retire cold objects sooner for efficiency. This configuration reduces upstream CPU/network usage and can lower energy consumption by serving hot objects locally.",
+        "risks": [
+          "Serving stale or private data if cache rules (proxy_no_cache/proxy_cache_bypass) are misconfigured",
+          "Disk space or inode exhaustion without max_size/min_free/levels tuning, causing 5xx errors or degraded performance",
+          "Increased disk wear and I/O amplification on slow/SSD media under high churn if TTLs are too short or cache is undersized",
+          "Memory pressure from an undersized or oversized keys_zone (metadata) leading to evictions or startup failures",
+          "Cache stampede and upstream spikes if many misses occur and cache rules/TTLs are not tuned",
+          "Latency spikes during cache loader/cold start if the cache is very large or on slow storage"
+        ],
+        "confidence": "medium"
+      }
+    },
+    "aesTls": {
+      "name": "aesTls",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "aesTls",
+        "proposed": 1,
+        "reason": "Prefer AES-GCM suites to leverage CPU AES-NI (avx2/aes) for faster TLS bulk crypto."
+      },
+      "queries": [
+        "nginx TLS configuration ssl_certificate ECDSA RSA dual certificate",
+        "nginx http2 configuration listen http2 ssl",
+        "nginx http3 quic configuration official docs",
+        "nginx OCSP stapling ssl_stapling ssl_trusted_certificate",
+        "nginx ssl_ciphers TLSv1.3 AES-GCM CHACHA20 configuration"
+      ],
+      "summary": {
+        "name": "aesTls",
+        "category": "recommended",
+        "summary": "Prefer AES-GCM TLS cipher suites to leverage CPU AES-NI/VAES acceleration, improving bulk TLS throughput, lowering CPU usage per byte, and reducing energy per request on modern CPUs.",
+        "guidance": "Client-facing TLS (ssl_*): enable modern protocols and prefer AES-GCM. Example: set ssl_protocols TLSv1.2 TLSv1.3; set ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:!aNULL:!MD5'; set ssl_prefer_server_ciphers on (affects TLSv1.2 and below). For TLSv1.3, restrict or prioritize AES suites (e.g., TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384) and optionally keep TLS_CHACHA20_POLY1305_SHA256 as a fallback for non-AES-accelerated clients. Upstream HTTPS (proxy_*): mirror the preference with proxy_ssl_protocols TLSv1.2 TLSv1.3 and proxy_ssl_ciphers with AES-GCM first to keep backend connections efficient. Keep CHACHA20-POLY1305 enabled after AES-GCM if a significant portion of clients lack AES acceleration (mobile/older ARM); otherwise, you may remove it to force AES for maximum throughput on AES-NI hardware. Ensure OpenSSL 1.1.1+ (or equivalent) and CPU support for AES/VAES/PCLMULQDQ (x86) or ARMv8 Crypto Extensions; verify with lscpu and openssl ciphers/s_client. Benchmark before/after (CPU%, TLS throughput, tail latency) and monitor for handshake failures or cipher mismatches. This tuning typically boosts performance and lowers power use on servers with AES acceleration.",
+        "risks": [
+          "Worse performance and higher power per request for clients without AES acceleration if CHACHA20 is removed or heavily deprioritized.",
+          "Compatibility issues with very old clients that only support CBC suites if only AES-GCM is allowed.",
+          "TLSv1.3 cipher selection differs across OpenSSL/BoringSSL/LibreSSL; misconfiguration may have no effect or inadvertently reduce security.",
+          "ssl_prefer_server_ciphers does not influence TLSv1.3; expecting server-side ordering to apply can lead to misleading results.",
+          "Backend TLS connections (proxy_ssl_ciphers) may fail if the backend does not support the chosen AES-GCM set.",
+          "Compliance/FIPS policies may restrict usable ciphers; forcing AES-GCM might conflict with policy or module capabilities."
+        ],
+        "confidence": "low"
+      }
+    }
+  }
+}

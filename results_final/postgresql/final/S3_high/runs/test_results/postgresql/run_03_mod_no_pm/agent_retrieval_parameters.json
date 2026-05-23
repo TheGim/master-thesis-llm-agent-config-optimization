@@ -1,0 +1,325 @@
+{
+  "meta": {
+    "run_id": "55cba140-7a2f-4eca-8986-040b1eff7ce6",
+    "timestamp": "2026-04-19T17:53:33.438015Z",
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_03_mod_no_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/postgresql/run_03_mod_no_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "cpu.workers": {
+      "name": "cpu.workers",
+      "category": "critical",
+      "plan_entry": {
+        "name": "cpu.workers",
+        "proposed": 16,
+        "reason": "Aligns with sizing decision to allow sufficient background and parallel workers"
+      },
+      "queries": [
+        "site:postgresql.org/docs/16/runtime-config-resource.html max_worker_processes max_parallel_workers max_parallel_workers_per_gather max_parallel_maintenance_workers",
+        "site:postgresql.org/docs/16/parallel-query.html parallel workers settings",
+        "site:postgresql.org/docs/16/routine-vacuuming.html autovacuum parameters autovacuum_vacuum_scale_factor autovacuum_max_workers"
+      ],
+      "summary": {
+        "name": "cpu.workers",
+        "category": "critical",
+        "summary": "Not a native PostgreSQL parameter. Typically an external tuning alias intended to cap the number of worker/parallel execution slots. In PostgreSQL this maps to a combination of max_worker_processes, max_parallel_workers, and max_parallel_workers_per_gather (with autovacuum_max_workers configured separately).",
+        "guidance": "Do not place cpu.workers in postgresql.conf. Instead map the proposed value (e.g., 16) to native settings: 1) max_parallel_workers = min(cpu.workers, number_of_CPU_cores) — set to 16 only if you have ≥16 usable cores and the workload benefits from parallelism. 2) max_parallel_workers_per_gather = 2–4 so a single query cannot monopolize all workers (e.g., 4 when cpu.workers=16). 3) max_worker_processes ≥ max_parallel_workers plus headroom for background needs: autovacuum_max_workers, wal_senders, logical replication workers, and extension workers; leave at least 4–8 extra for safety (e.g., 24–32 if max_parallel_workers=16 on a busy system). 4) Size autovacuum_max_workers for maintenance concurrency independently (commonly 3–10 on large systems). 5) Both max_worker_processes and max_parallel_workers are postmaster-level and require a restart to change. Validate constraints (max_parallel_workers ≤ max_worker_processes) before restart. Monitor CPU saturation, latency, and memory (work_mem is per worker per node) and dial workers down if you see contention. For OLTP or mixed workloads, consider capping parallel workers to 50–75% of physical cores to preserve latency; lowering workers during off-peak periods can also reduce power draw.",
+        "risks": [
+          "Not a valid PostgreSQL GUC; adding cpu.workers to postgresql.conf will be unrecognized and can prevent startup or be ignored on reload.",
+          "Oversubscription (too many workers vs CPU cores) causes CPU thrash, higher latency, and reduced throughput.",
+          "max_parallel_workers > max_worker_processes violates constraints and will be rejected at start.",
+          "Higher parallelism increases memory pressure (work_mem multiplied by workers and operators), risking swaps or OOM.",
+          "Aggressive worker counts can starve maintenance or replication of resources and increase I/O amplification, checkpoints, and power consumption."
+        ],
+        "confidence": "low"
+      }
+    },
+    "cpu.affinity": {
+      "name": "cpu.affinity",
+      "category": "critical",
+      "plan_entry": {
+        "name": "cpu.affinity",
+        "proposed": "0-11",
+        "reason": "Pin Postgres to 12 logical CPUs for cache locality and reduced context switching"
+      },
+      "queries": [],
+      "summary": {
+        "name": "cpu.affinity",
+        "category": "critical",
+        "summary": "Bind PostgreSQL postmaster and its child processes to a fixed CPU set (e.g., 0-11) to minimize scheduler migrations, improve cache/L3 locality, and stabilize latency. PostgreSQL has no native GUC for this; enforce via OS/systemd/cgroups or container cpusets.",
+        "guidance": "Select a contiguous CPU set on a single NUMA node/L3 slice when possible; prefer physical cores first and include hyperthread siblings only if needed. Leave 1–2 CPUs for the OS/IRQs/IO stack. Apply at the service level so all backends inherit: with systemd, set [Service] CPUAffinity=0-11 (and reload/restart). Alternatively, start via a cpuset cgroup or wrap ExecStart with numactl/taskset; in containers use --cpuset-cpus or pod QoS Guaranteed with cpuset assignment. If spanning NUMA, interleave memory; otherwise membind to the matching node. Align storage/NIC IRQ affinities away from the pinned CPUs. Verify with taskset -pc and /proc/*/status (Cpus_allowed_list). Ensure PostgreSQL parallelism (max_parallel_workers[_per_gather], autovacuum_max_workers, background workers) and max_connections do not exceed the effective CPU set; consider a pooler to cap concurrency. Monitor run-queue length, context switches, migrations, LLC misses, and NUMA locality; adjust the CPU mask as workload evolves. For energy efficiency and predictability, consolidate on the chosen CPUs and keep others idle, but reserve headroom to preserve turbo and avoid throttling.",
+        "risks": [
+          "Under-provisioning cores can cap throughput and increase tail latency under bursty concurrency.",
+          "Pinning across NUMA sockets can increase remote memory access latency and cache misses.",
+          "Starvation of OS, interrupt handlers, and storage/NIC drivers if no CPUs are left unpinned.",
+          "Autovacuum, checkpointer, and foreground backends contending on the same small CPU set.",
+          "Mismatched hyperthread pairing reducing per-core performance versus using distinct physical cores.",
+          "Container/orchestrator or systemd policies overriding or conflicting with the intended CPU mask.",
+          "Incomplete inheritance (custom scripts or extensions not launched under the pinned service).",
+          "IO latency spikes if IRQ affinities share the same CPUs as PostgreSQL workers.",
+          "Thermal concentration on fixed cores can reduce turbo headroom and trigger throttling.",
+          "Operational complexity: harder debugging and unexpected performance regressions if the mask is stale after hardware/topology changes."
+        ],
+        "confidence": "low"
+      }
+    },
+    "memory.cache_mb": {
+      "name": "memory.cache_mb",
+      "category": "critical",
+      "plan_entry": {
+        "name": "memory.cache_mb",
+        "proposed": 4096,
+        "reason": "4 GB shared cache aligns to ~25% of 16 GB RAM, good balance for OLTP/OLAP mix"
+      },
+      "queries": [
+        "site:postgresql.org/docs/16 runtime-config-resource.html shared_buffers work_mem effective_cache_size",
+        "site:docs.kernel.org admin-guide/sysctl/vm.html vm.swappiness vm.dirty_ratio vm.dirty_background_ratio",
+        "site:docs.docker.com engine reference run --shm-size /dev/shm",
+        "site:wiki.postgresql.org Tuning Your PostgreSQL Server shared_buffers work_mem effective_cache_size"
+      ],
+      "summary": {
+        "name": "memory.cache_mb",
+        "category": "critical",
+        "summary": "Defines the size (in MB) of PostgreSQL’s shared cache (commonly mapped to shared_buffers) used to keep frequently accessed data pages in memory to reduce disk I/O.",
+        "guidance": "On a dedicated 16 GB server, 4096 MB (~25%) is a reasonable starting point for high-performance mixed OLTP/OLAP. Validate that total memory (shared cache + concurrent work_mem usage + maintenance_work_mem + connections + OS cache) fits well below physical or cgroup limits to avoid swapping. Monitor cache hit ratio (blks_hit vs blks_read), bgwriter/checkpoint logs, and I/O wait; increase if hit ratio is low and there is spare RAM, decrease if the OS cache shrinks too much or swapping appears. For large values, ensure kernel shared memory/huge_pages settings (and container limits) permit allocation. Adjust related settings accordingly: tune effective_cache_size (reflecting remaining OS cache), checkpoint parameters (e.g., max_wal_size, checkpoint_timeout) to handle larger buffers, and keep log_checkpoints on for visibility. Reassess after workload changes; right-sizing reduces disk I/O and improves performance and energy efficiency.",
+        "risks": [
+          "Excessively high value can cause OS cache starvation, swapping, or OOM kills, severely degrading performance and stability.",
+          "Larger buffer pool can lengthen checkpoints and WAL recovery times if checkpoint/WAL settings are not tuned.",
+          "Starves memory for work_mem/maintenance_work_mem, causing query/maintenance spills to disk and higher latency.",
+          "May exceed kernel shared memory or huge page constraints, preventing PostgreSQL from starting.",
+          "Blindly applying percentage rules in shared or containerized environments can mis-size memory relative to cgroup limits.",
+          "Too small a cache increases disk I/O, hurting latency, throughput, and power efficiency."
+        ],
+        "confidence": "low"
+      }
+    },
+    "memory.limits": {
+      "name": "memory.limits",
+      "category": "critical",
+      "plan_entry": {
+        "name": "memory.limits",
+        "proposed": "12g",
+        "reason": "Leaves ~12 GB for OS cache and query memory outside shared buffers"
+      },
+      "queries": [
+        "site:postgresql.org/docs/16 runtime-config-resource.html shared_buffers work_mem effective_cache_size",
+        "site:docs.kernel.org admin-guide/sysctl/vm.html vm.swappiness vm.dirty_ratio vm.dirty_background_ratio",
+        "site:docs.docker.com engine reference run --shm-size /dev/shm",
+        "site:docs.docker.com compose cpuset-cpus mem_limit resources"
+      ],
+      "summary": {
+        "name": "memory.limits",
+        "category": "critical",
+        "summary": "Site-specific (non-native) PostgreSQL meta-parameter that defines the memory budget allocated to the database instance. It is typically used to derive core memory settings (e.g., shared_buffers, work_mem budgets, maintenance_work_mem, effective_cache_size) to balance PostgreSQL caching against OS page cache for high throughput and stable latency.",
+        "guidance": "- Treat memory.limits as the total memory you intend PostgreSQL to actively use; map it deterministically to underlying settings so the aggregate never exceeds OS/cgroup limits.\n- High-performance (dedicated host) rule-of-thumb: allocate a large portion to shared_buffers while preserving ample OS page cache and per-query memory.\n  - Example (host ~24 GB RAM, proposed memory.limits=12 GB):\n    - shared_buffers ≈ 12 GB (enable huge_pages=try/on for buffers ≥ 8 GB; ensure kernel SHM limits are sufficient).\n    - effective_cache_size ≈ (total_RAM - shared_buffers - 2–4 GB OS headroom), e.g., ~10–12 GB to inform planner about cache.\n    - work_mem: ensure max_connections × work_mem × active_sorts_per_query ≤ 20–30% of total RAM; start at 64–128 MB and monitor; lower if many concurrent sorts/aggregates.\n    - maintenance_work_mem: 1–2 GB for bulk maintenance; autovacuum_work_mem: 256–512 MB if tables are large.\n    - wal_buffers: -1 (auto) or 64–256 MB on very high WAL rates; coordinate with checkpoint tuning.\n- If running in containers, ensure cgroup memory limit ≥ shared_buffers + expected aggregate work_mem + maintenance_work_mem + overhead; keep swap off or minimal and vm.swappiness low to avoid thrash.\n- Monitor and iterate: track cache hit ratio, temporary file usage, autovacuum runtimes, bgwriter/checkpoint stats, and memory pressure (PSI/vmstat). Adjust shared_buffers/work_mem split to minimize I/O while preventing OOM.\n- Energy efficiency: right-size buffers and work_mem to keep cache hit rates high and avoid swap/IO thrashing, which wastes CPU and power.",
+        "risks": [
+          "Not an official PostgreSQL parameter; incorrect mapping to real settings can misconfigure memory.",
+          "Over-allocation can trigger kernel OOM-killer or heavy swapping, causing outages and latency spikes.",
+          "Under-allocation of shared_buffers or work_mem increases disk I/O, degrading performance and energy efficiency.",
+          "Large shared_buffers without huge pages increases page table overhead and CPU consumption.",
+          "Ignoring aggregate work_mem across concurrent sessions can blow past limits during peak load.",
+          "Container/cgroup limits lower than the derived PostgreSQL memory footprint will cause OOM crashes.",
+          "Maintenance/autovacuum memory spikes may exceed the planned budget if not accounted for.",
+          "Larger buffers can lengthen checkpoints/recovery if checkpoint settings are not tuned accordingly."
+        ],
+        "confidence": "low"
+      }
+    },
+    "storage.fs": {
+      "name": "storage.fs",
+      "category": "critical",
+      "plan_entry": {
+        "name": "storage.fs",
+        "proposed": "xfs",
+        "reason": "XFS generally provides strong throughput and low-latency for database I/O"
+      },
+      "queries": [],
+      "summary": {
+        "name": "storage.fs",
+        "category": "critical",
+        "summary": "Selects the filesystem for PostgreSQL data/WAL volumes. XFS is typically preferred for high-performance deployments due to strong parallel write throughput, good latency under concurrency, and mature journaling.",
+        "guidance": "- Prefer XFS for the PostgreSQL data directory and (optionally separate) pg_wal on modern Linux for high-concurrency, low-latency I/O.\n- Create and align the filesystem to the device/RAID geometry (e.g., mkfs.xfs with correct stripe unit/width); use optimal partition alignment to avoid write amplification.\n- Mount with noatime,nodiratime to reduce metadata writes; keep write barriers enabled by default. Only consider nobarrier if the device/controller has proven power-loss protection (BBU/PLP) and you have tested recovery.\n- Avoid discard mount option on busy systems; schedule periodic fstrim instead for SSDs/NVMe to reduce latency spikes and CPU wakeups.\n- Consider a separate filesystem for pg_wal to isolate sequential writes and tune independently; use the same safe mount options.\n- Validate with fio/pgbench under production-like load; monitor latency/iowait and adjust kernel I/O scheduler (e.g., none or mq-deadline for NVMe).",
+        "risks": [
+          "Data loss/corruption if write barriers are disabled (nobarrier) without a protected write cache (BBU/PLP).",
+          "Throughput collapse and higher latency from misaligned partitions or incorrect mkfs stripe parameters on RAID.",
+          "Latency spikes and extra CPU usage if continuous discard is enabled; prefer scheduled fstrim.",
+          "On very small or low-end systems, ext4 can outperform XFS for certain patterns; choosing XFS blindly may underperform.",
+          "Using CoW filesystems (e.g., btrfs/ZFS) without careful tuning can increase write amplification and fragmentation for PostgreSQL."
+        ],
+        "confidence": "low"
+      }
+    },
+    "storage.mount_opts": {
+      "name": "storage.mount_opts",
+      "category": "critical",
+      "plan_entry": {
+        "name": "storage.mount_opts",
+        "proposed": [
+          "noatime",
+          "nodiratime",
+          "inode64",
+          "logbufs=8",
+          "logbsize=256k",
+          "discard"
+        ],
+        "reason": "Reduces metadata writes and improves log performance on XFS"
+      },
+      "queries": [
+        "site:man7.org/linux/man-pages man5 xfs.5 mount options inode64 logbufs logbsize discard noatime nodiratime"
+      ],
+      "summary": {
+        "name": "storage.mount_opts",
+        "category": "critical",
+        "summary": "Filesystem mount options (primarily for XFS) applied to PostgreSQL data/WAL volumes to reduce metadata I/O and improve log performance. Proposed: noatime (implies nodiratime), inode64, logbufs=8, logbsize=256k, discard.",
+        "guidance": "Use only on XFS-backed filesystems hosting PGDATA and pg_wal. Prefer noatime (nodiratime is redundant). inode64 is recommended on large XFS filesystems. logbufs=8 and logbsize=256k can improve metadata-heavy operations (object creation/drop, index builds), but modern kernels often auto-tune; benchmark before and after. For SSD/NVMe, avoid continuous discard on latency-sensitive systems; use periodic fstrim instead unless the device supports fast queued TRIM and testing proves no regressions. Do not disable write barriers. Apply per-filesystem in /etc/fstab and verify with mount output. Benchmark end-to-end (throughput, p99 latency) under representative workload; revert options that do not measurably help.",
+        "risks": [
+          "XFS-specific options (inode64, logbufs, logbsize) will fail or be ignored on non-XFS filesystems, potentially preventing boot/mount.",
+          "discard can increase I/O latency and jitter on busy or write-heavy volumes (especially pg_wal); prefer periodic fstrim.",
+          "noatime can break tools that rely on access-time updates (not used by PostgreSQL but some utilities may rely on it).",
+          "logbufs/logbsize may be deprecated or auto-tuned on newer kernels; specified values could be ignored or cause mount errors if out of range.",
+          "inode64 may expose path/backup tools with 32‑bit inode limitations to failures.",
+          "Misconfiguration across mixed filesystems (e.g., copying options to ext4/ZFS) reduces robustness and can cause service outages."
+        ],
+        "confidence": "low"
+      }
+    },
+    "network.backlog": {
+      "name": "network.backlog",
+      "category": "critical",
+      "plan_entry": {
+        "name": "network.backlog",
+        "proposed": 4096,
+        "reason": "High connection surge handling; requires matching kernel backlog"
+      },
+      "queries": [
+        "site:man7.org/linux/man-pages man7 tcp.7 tcp_max_syn_backlog",
+        "site:man7.org/linux/man-pages man7 socket.7 SOMAXCONN listen backlog"
+      ],
+      "summary": {
+        "name": "network.backlog",
+        "category": "critical",
+        "summary": "Controls the size of the OS listen queue for PostgreSQL’s server sockets (TCP and Unix). A larger backlog helps absorb short-lived connection surges so clients are not immediately refused or timed out while the postmaster accepts connections.",
+        "guidance": "For high-performance burst handling, set backlog to 4096 as proposed, but ensure the kernel allows it: net.core.somaxconn >= 4096 and, for TCP handshakes, net.ipv4.tcp_max_syn_backlog >= 4096. PostgreSQL does not expose a GUC for this; the effective backlog is clamped by the kernel (and, if using systemd socket activation, by the socket unit’s ListenBacklog). Verify on both host and container/VM layers. Monitor listen queue overflows/drops (e.g., netstat -s, ss -lH, kernel logs) and adjust to the smallest value that eliminates drops under expected surges to avoid excess queuing latency. Pair this with connection throttling/pooling (e.g., pgbouncer) and ensure max_connections and authentication capacity can handle the accepted rate; backlog only buffers, it does not increase throughput. Keep SYN backlog and somaxconn in sync, and test under realistic surge patterns.",
+        "risks": [
+          "If larger than kernel limits, the value is silently capped (false sense of safety).",
+          "Too small causes connection refusals/timeouts during bursts, reducing availability.",
+          "Too large can hide overload, increase queueing latency, and create thundering-herd spikes once dequeued.",
+          "Higher backlogs may increase per-queued-socket memory and CPU wakeups under attack or health-check storms.",
+          "Mismatch with tcp_max_syn_backlog can still drop connections during the TCP handshake."
+        ],
+        "confidence": "low"
+      }
+    },
+    "sysctl.net.core.somaxconn": {
+      "name": "sysctl.net.core.somaxconn",
+      "category": "critical",
+      "plan_entry": {
+        "name": "sysctl.net.core.somaxconn",
+        "proposed": 4096,
+        "reason": "Allows server listen queue to match requested backlog"
+      },
+      "queries": [
+        "site:docs.kernel.org admin-guide/sysctl/vm.html vm.swappiness vm.dirty_ratio vm.dirty_background_ratio",
+        "site:man7.org/linux/man-pages man7 tcp.7 tcp_max_syn_backlog",
+        "site:man7.org/linux/man-pages man7 socket.7 SOMAXCONN listen backlog",
+        "site:man7.org/linux/man-pages man5 sysctl.d.5 configuration files"
+      ],
+      "summary": {
+        "name": "sysctl.net.core.somaxconn",
+        "category": "critical",
+        "summary": "Kernel limit on the maximum listen() backlog (accept queue) per socket. For PostgreSQL, it bounds how many fully-established TCP connections can wait to be accepted during spikes, affecting connection reliability and throughput under bursty loads.",
+        "guidance": "For high-performance PostgreSQL, set to at least 4096 (proposed value is appropriate) so the kernel does not clamp a large requested backlog. Verify the current default; many modern kernels already use 4096. Apply with: sysctl -w net.core.somaxconn=4096 and persist in /etc/sysctl.d/. Ensure the application-requested backlog is not smaller than this value because the effective backlog is min(requested, somaxconn). Tune related settings in tandem: set net.ipv4.tcp_max_syn_backlog >= somaxconn to avoid drops in the SYN queue; use a connection pool (e.g., pgbouncer) to reduce bursts; ensure max_connections, authentication, and I/O are sized so the postmaster can accept promptly. Reassess after load tests; increase further (e.g., 8192–16384) only if bursts still cause connection retries/drops.",
+        "risks": [
+          "No effect if PostgreSQL (or a socket-activation layer) requests a smaller backlog than somaxconn.",
+          "Larger queues can mask slow accept/authentication paths, delaying detection of bottlenecks.",
+          "Higher values increase memory usage per pending connection and can enlarge the DoS surface during connection floods.",
+          "If net.ipv4.tcp_max_syn_backlog remains low, half-open connections may still be dropped before reaching the accept queue.",
+          "Containerized or managed environments may ignore/namespace this sysctl, leading to inconsistent behavior across nodes."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "sysctl.net.ipv4.tcp_max_syn_backlog": {
+      "name": "sysctl.net.ipv4.tcp_max_syn_backlog",
+      "category": "critical",
+      "plan_entry": {
+        "name": "sysctl.net.ipv4.tcp_max_syn_backlog",
+        "proposed": 4096,
+        "reason": "Increases pending SYN queue for spikes in new connections"
+      },
+      "queries": [
+        "site:postgresql.org/docs/16/runtime-config-wal.html max_wal_size min_wal_size wal_buffers checkpoint_timeout checkpoint_completion_target wal_compression",
+        "site:postgresql.org/docs/16/runtime-config-resource.html max_worker_processes max_parallel_workers max_parallel_workers_per_gather max_parallel_maintenance_workers",
+        "site:postgresql.org/docs/16/routine-vacuuming.html autovacuum parameters autovacuum_vacuum_scale_factor autovacuum_max_workers",
+        "site:postgresql.org/docs/16/runtime-config-connection.html tcp_keepalives_idle tcp_keepalives_interval tcp_keepalives_count",
+        "site:postgresql.org/docs/16/runtime-config-connection.html listen_addresses port max_connections",
+        "site:postgresql.org/docs/16/ssl-tcp.html ssl server configuration certificate key",
+        "site:docs.kernel.org admin-guide/sysctl/vm.html vm.swappiness vm.dirty_ratio vm.dirty_background_ratio",
+        "site:man7.org/linux/man-pages man7 tcp.7 tcp_max_syn_backlog",
+        "site:man7.org/linux/man-pages man7 socket.7 SOMAXCONN listen backlog",
+        "site:man7.org/linux/man-pages man5 sysctl.d.5 configuration files",
+        "site:pgbouncer.github.io pgbouncer documentation configuration pooling"
+      ],
+      "summary": {
+        "name": "sysctl.net.ipv4.tcp_max_syn_backlog",
+        "category": "critical",
+        "summary": "Sets the maximum number of pending half‑open TCP connections (SYN backlog) per listening socket. Increasing it helps PostgreSQL absorb short spikes of new connections and reduces drops/\"possible SYN flooding\" warnings under bursty load.",
+        "guidance": "For high‑performance PostgreSQL servers with connection spikes, set to 4096 (or higher if sustained bursts are observed). Apply with: sysctl -w net.ipv4.tcp_max_syn_backlog=4096 and persist in /etc/sysctl.d/ e.g., 99-postgresql.conf. Tune in tandem with: 1) net.core.somaxconn >= PostgreSQL listen backlog (commonly 1024–4096) to avoid accept-queue caps; 2) net.ipv4.tcp_syncookies=1 to protect when the backlog saturates; 3) optionally review net.ipv4.tcp_synack_retries to limit how long half‑open entries are retained (be conservative to avoid harming high-latency clients). Validate by monitoring: ss -n state syn-recv, netstat -s | grep -i listen, /proc/net/netstat (ListenOverflows/ListenDrops), and kernel logs for SYN flooding messages. Right-size rather than maxing out: start at 4096, observe SYN_RECV during peak, and adjust in powers of two. Combine with a connection pooler (e.g., PgBouncer) to reduce connection churn for best performance and energy efficiency.",
+        "risks": [
+          "Higher memory usage per pending SYN; very large values can waste kernel memory under abusive or pathological client behavior.",
+          "Can mask excessive connection churn; PostgreSQL may still suffer CPU overhead from frequent logins without pooling.",
+          "If tcp_syncookies is disabled, full backlogs will cause legitimate connection drops during bursts.",
+          "Setting too high on small systems can increase interrupt and CPU load during floods, impacting overall latency and power usage.",
+          "Aggressive reduction of tcp_synack_retries (if co-tuned) can harm high-latency or lossy networks, causing connection failures.",
+          "Misalignment with net.core.somaxconn may still cause accept-queue overflows despite a larger SYN backlog."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "postgresql.shared_buffers": {
+      "name": "postgresql.shared_buffers",
+      "category": "critical",
+      "plan_entry": {
+        "name": "postgresql.shared_buffers",
+        "proposed": "4GB",
+        "reason": "Matches memory.cache_mb; ~25% of RAM is a proven starting point"
+      },
+      "queries": [
+        "site:postgresql.org/docs/16 runtime-config-resource.html shared_buffers work_mem effective_cache_size",
+        "site:postgresql.org/docs/16/runtime-config-wal.html max_wal_size min_wal_size wal_buffers checkpoint_timeout checkpoint_completion_target wal_compression",
+        "site:postgresql.org/docs/16/runtime-config-resource.html max_worker_processes max_parallel_workers max_parallel_workers_per_gather max_parallel_maintenance_workers",
+        "site:postgresql.org/docs/16/parallel-query.html parallel workers settings",
+        "site:postgresql.org/docs/16/runtime-config-query.html effective_io_concurrency random_page_cost seq_page_cost",
+        "site:postgresql.org/docs/16/routine-vacuuming.html autovacuum parameters autovacuum_vacuum_scale_factor autovacuum_max_workers",
+        "site:postgresql.org/docs/16/runtime-config-connection.html tcp_keepalives_idle tcp_keepalives_interval tcp_keepalives_count",
+        "site:postgresql.org/docs/16/pgstatstatements.html pg_stat_statements shared_preload_libraries",
+        "site:postgresql.org/docs/16/runtime-config-logging.html logging_collector log_min_duration_statement log_checkpoints log_directory",
+        "site:postgresql.org/docs/16/jit.html jit settings jit_above_cost jit_inline_above_cost",
+        "site:postgresql.org/docs/16/runtime-config-connection.html listen_addresses port max_connections",
+        "site:postgresql.org/docs/16/auth-pg-hba-conf.html pg_hba.conf client authentication examples",
+        "site:postgresql.org/docs/16/ssl-tcp.html ssl server configuration certificate key",
+        "site:postgresql.org/docs/16/continuous-archiving.html archive_mode archive_command wal archiving",
+        "site:docs.docker.com engine reference run --shm-size /dev/shm",
+        "site:pgbackrest.org user guide configuration backup restore PostgreSQL",
+        "site:wal-g.readthedocs.io PostgreSQL S3 setup wal-g configuration",
+        "site:wiki.postgresql.org Tuning Your PostgreSQL Server shared_buffers work_mem effective_cache_size",
+        "site:postgresql.org/docs/16/installation.html lz4 support wal_compression build options"
+      ],
+      "summary": {
+        "name": "postgresql.shared_buffers",
+        "category": "critical",
+        "summary": "Sets the size of PostgreSQL’s shared memory buffer cache (8KB pages) used to cache table and index blocks. It strongly influences read/write performance by reducing disk I/O but must be balanced with the OS page cache.",
+        "guidance": "- Scope and restart: Set in postgresql.conf; requires server restart.\n- Starting point for high performance: On a dedicated DB host, 20–30% of RAM is a proven baseline; cap initial tuning around 8–16 GB unless you have clear evidence your workload benefits from more. The proposed 4GB aligns with this rule of thumb.\n- Balance with OS cache: PostgreSQL also relies heavily on the OS page cache. Oversizing shared_buffers can starve the OS cache and hurt sequential scans and VACUUM performance. Keep effective_cache_size consistent (it should reflect shared_buffers + likely OS cache).\n- Headroom for other memory: Leave space for work_mem (times concurrency), maintenance_work_mem, autovacuum workers, WAL, background processes, and OS. In containers/VMs, respect cgroup limits; prefer 10–20% there.\n- Monitoring-driven tuning: Track pg_stat_database blks_hit vs blks_read (cache hit ratio), checkpoints (log_checkpoints), and I/O wait. Use pg_buffercache for hotspot analysis. Increase only if working set misses remain high and the OS has spare cache.\n- Large settings: If shared_buffers is large (e.g., ≥8GB), consider huge_pages=on to reduce page table overhead and CPU/TLB pressure. Tune checkpoint_completion_target and max_wal_size to smooth writes and reduce spikes.\n- Workload nuances: OLTP with hot small working sets often benefits more; large sequential workloads often benefit more from OS cache—avoid oversizing shared_buffers for DW/ETL-heavy patterns.",
+        "risks": [
+          "Too high: OS cache starvation, increased I/O latency for sequential scans, longer checkpoints and crash recovery, higher CPU overhead in buffer management, possible memory pressure, swapping, or OOM kills.",
+          "Too low: Poor cache hit ratio, excess disk I/O, degraded throughput and latency.",
+          "Operational: Requires server restart to change; misestimation in containers/VMs relative to cgroup memory limits can cause instability.",
+          "Energy efficiency: Oversizing can waste CPU cycles (buffer bookkeeping, longer checkpoints); undersizing increases disk activity—both can raise power usage."
+        ],
+        "confidence": "low"
+      }
+    }
+  }
+}

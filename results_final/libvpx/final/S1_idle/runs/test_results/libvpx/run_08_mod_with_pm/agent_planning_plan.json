@@ -1,0 +1,151 @@
+{
+  "meta": {
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "timestamp": "2026-04-20T23:23:10.823568Z",
+    "source_run_id": "9f91ee9b-cc15-457e-a570-fdc20315c78e"
+  },
+  "deployment": {
+    "tool_type": "cli",
+    "mode": "bare-metal",
+    "rationale": "libvpx is a codec library/CLI encoder/decoder invoked on demand, not a long-running service. Bare-metal avoids container overhead and enables native CPU optimizations (e.g., AVX2) and easy integration with local toolchains.",
+    "prerequisites": [
+      "libvpx7",
+      "vpx-tools",
+      "libvpx-dev",
+      "build-essential",
+      "nasm"
+    ]
+  },
+  "sizing": {
+    "cpu": {
+      "threads": 12
+    }
+  },
+  "parameters": {
+    "critical": [
+      {
+        "name": "bestQuality",
+        "proposed": 0,
+        "reason": "Disable the slowest quality mode to prioritize encoding speed."
+      }
+    ],
+    "recommended": [
+      {
+        "name": "threads",
+        "proposed": 12,
+        "reason": "Match available logical CPUs to maximize parallel encoding throughput."
+      },
+      {
+        "name": "columnTiling",
+        "proposed": 1,
+        "reason": "Enable tile columns to increase parallelism and improve multi-thread utilization."
+      },
+      {
+        "name": "rowTiling",
+        "proposed": 1,
+        "reason": "Enable tile rows to further expand in-frame parallel work for more threads."
+      },
+      {
+        "name": "arnrStrength",
+        "proposed": 0,
+        "reason": "Disable alt-ref noise reduction to reduce compute and improve speed."
+      },
+      {
+        "name": "arnrMaxFrames",
+        "proposed": 0,
+        "reason": "Eliminate multi-frame ARNR processing to minimize lookahead and CPU cost."
+      },
+      {
+        "name": "allowResize",
+        "proposed": 0,
+        "reason": "Avoid dynamic resizing overhead; keep fixed-resolution path for faster processing."
+      },
+      {
+        "name": "constantBitrate",
+        "proposed": 1,
+        "reason": "Use CBR to simplify rate control and avoid extra analysis cycles."
+      },
+      {
+        "name": "twoPass",
+        "proposed": 0,
+        "reason": "Single-pass encoding is faster than two-pass analysis."
+      }
+    ]
+  },
+  "security_basics": {
+    "user": "vpx",
+    "caps": [],
+    "tls": {
+      "enable": false,
+      "http2": false
+    }
+  },
+  "observability": {
+    "logs": {
+      "access_log": "/var/log/libvpx/access.jsonl",
+      "error_log": "/var/log/libvpx/error.log",
+      "level": "info"
+    },
+    "metrics": {
+      "expose": false,
+      "endpoint": ""
+    }
+  },
+  "environment_use": {
+    "virtualization": "hyperv",
+    "containers": [
+      "docker"
+    ],
+    "cgroups": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    }
+  },
+  "unknowns": [
+    "Exact libvpx version installed and whether vpxenc/vpxdec (vpx-tools) are present",
+    "Target codec (VP9 vs VP8), resolution(s), frame rate(s), and latency/quality priorities",
+    "Target bitrate, buffer/RC model (buf-sz/initial/optimal), GOP/keyframe strategy, and aq-mode usage",
+    "Whether the plan’s rowTiling refers to VP9 --tile-rows or to --row-mt; mapping of bestQuality to --deadline/--cpu-used",
+    "Acceptability of single-pass CBR with ARNR disabled given potential quality loss",
+    "Whether inputs/outputs live on WSL ext4 or /mnt/* paths (I/O performance impact)",
+    "Permission to cap threads to physical cores (6) vs using all logical CPUs (12)",
+    "Whether WSL2 is acceptable for the ‘bare-metal’ goal or migration to native Linux is required",
+    "Availability of prerequisites (nasm, build-essential, libvpx-dev, vpx-tools) on the host",
+    "Planned invocation path (direct vpxenc vs ffmpeg libvpx-vp9 wrapper) and flag compatibility",
+    "Row-mt support in the packaged libvpx build on Ubuntu 22.04"
+  ],
+  "risks": [
+    "Environment is WSL2, not true bare-metal; potential CPU scheduling variance and significant I/O slowdown for /mnt/* paths",
+    "CLI tools may be missing (installed.binary=false for libvpx7); vpxenc not available without vpx-tools",
+    "Parameter/flag mismatches (rowTiling vs row-mt; bestQuality vs --cpu-used/deadline) leading to no-ops or degraded results",
+    "Overthreading with small frame sizes: 12 threads with tile rows/cols can increase sync overhead and hurt speed/quality",
+    "Enabling tile rows/columns reduces compression efficiency; visible quality drop and bitrate increase possible",
+    "Single-pass CBR with ARNR disabled can cause bitrate instability, flicker, and worse visual quality",
+    "Default CBR buffers/undershoot/overshoot not tuned may cause rate spikes or starvation in constrained pipelines",
+    "Thermal throttling under Windows/WSL2 and non–high-performance power plans may reduce sustained throughput",
+    "Resource contention from existing Node processes and other workloads",
+    "Ubuntu package may lag latest libvpx optimizations; potential performance gap vs a recent source build",
+    "If using ffmpeg wrapper, some options differ or are ignored, risking silent misconfiguration",
+    "WSL dynamic memory reclamation or swap behavior can induce stalls during long encodes"
+  ],
+  "next_steps": [
+    "Install prerequisites and tools: sudo apt-get update && sudo apt-get install -y libvpx7 vpx-tools libvpx-dev nasm build-essential",
+    "Verify versions and features: dpkg-query -W libvpx7; vpxenc --version; vpxenc --help | grep -E \"row-mt|tile-rows|tile-columns\"",
+    "Validate library presence: ldconfig -p | grep libvpx.so.7",
+    "Clarify codec, resolution, fps, target bitrate, latency/quality goals, and whether WSL2 is acceptable vs true bare-metal",
+    "Keep I/O on WSL ext4 paths (e.g., ~) and avoid /mnt/*; benchmark I/O throughput difference",
+    "Create baseline encode tests on representative clips; measure fps and quality (PSNR/SSIM/VMAF) at the target bitrate",
+    "Prefer row-based multi-threading: enable --row-mt=1; start with --tile-columns=2 and --tile-rows=0; only increase if CPU is underutilized",
+    "Tune threads empirically: compare --threads=6 (physical cores) vs 12; choose best throughput/latency",
+    "Set explicit CBR RC params: --end-usage=cbr with sensible --buf-sz/--buf-initial-sz/--buf-optimal-sz and --undershoot-pct/--overshoot-pct; set --lag-in-frames=0 for realtime",
+    "Select speed preset: for realtime use --deadline=rt and --cpu-used=8-9; for faster non-realtime use --deadline=good with --cpu-used=5-7",
+    "If VOD is acceptable, A/B test two-pass to recover quality at the same bitrate",
+    "Confirm mapping between plan parameters and vpxenc/ffmpeg flags; document exact CLI examples",
+    "Set Windows power plan to High Performance/Ultimate; monitor thermals; cap threads if throttling occurs",
+    "Configure WSL .wslconfig memory and swap to avoid aggressive reclamation; restart WSL to apply",
+    "If needed, test a current libvpx from source (with nasm, runtime CPU detect) to compare performance vs distro package",
+    "If using ffmpeg, validate equivalent options (e.g., -row-mt 1 -tile-columns 2 -tile-rows 0 -cpu-used 8 -deadline realtime -b:v ... -bufsize ...)",
+    "Schedule runs to avoid contention with other CPU-heavy processes; consider nice/ionice/taskset"
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "meta": {
+    "run_id": "7f090650-13a4-4a05-9e3b-d412b2621ab4",
+    "timestamp": "2026-04-23T23:15:01.838439Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "plan_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/agent_planning_plan.json",
+    "query_path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/agent_planning_query.json"
+  },
+  "parameters": {
+    "keepalive": {
+      "name": "keepalive",
+      "category": "critical",
+      "plan_entry": {
+        "name": "keepalive",
+        "proposed": 1,
+        "reason": "Enable persistent connections to reduce handshake overhead and improve throughput; matches sizing keepalive=30s and suits 12 vCPU/16GB for high concurrency."
+      },
+      "queries": [
+        "nginx keepalive_timeout keepalive_requests documentation",
+        "nginx upstream keepalive module documentation"
+      ],
+      "summary": {
+        "name": "keepalive",
+        "category": "critical",
+        "summary": "Configures TCP keepalive on nginx listening sockets. When enabled, the kernel periodically probes idle client connections to detect dead peers and reclaim resources; values can tune probe idle time, interval, and retry count on supported OSes.",
+        "guidance": "Use keepalive to improve robustness on high-concurrency systems, especially with long-lived connections (HTTP/2, WebSocket, gRPC) or clients behind unstable networks. Enable it and tune conservatively to balance fast failure detection against overhead. Typical Linux tuning for quicker cleanup: keepalive=30:10:3 (detects dead peers in ~50–60s). For primarily short-lived HTTP keep-alive traffic managed by nginx timeouts, use longer intervals (e.g., 300:30:5) to minimize extra packets and CPU. Coordinate with OS sysctl defaults (net.ipv4.tcp_keepalive_time/intvl/probes) and load balancer/NAT idle timers to avoid premature drops. Remember: this controls TCP keepalive at the socket level, not HTTP persistent connection lifetime; pair with keepalive_requests/keepalive_time/keepalive_timeout as appropriate for client behavior.",
+        "risks": [
+          "Too-aggressive values increase network chatter and CPU wakeups, harming throughput and energy efficiency under high concurrency.",
+          "Overly short timers can cause false disconnects across high-latency links or through NAT/load balancers with differing idle policies.",
+          "Misconfiguration may be mistaken for HTTP keep-alive controls, leading to unmet performance goals.",
+          "Per-socket tuning is OS-dependent; unsupported parameters are ignored or may fail to apply.",
+          "Leaving it off can retain dead sockets longer under half-open/failure conditions, wasting memory and worker file descriptors."
+        ],
+        "confidence": "high"
+      }
+    },
+    "tls": {
+      "name": "tls",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "tls",
+        "proposed": 1,
+        "reason": "Sized to use 9443; CPU has AES-NI/AVX2 so modern TLS is efficient, enabling secure high-performance delivery."
+      },
+      "queries": [
+        "nginx http2 configuration docs",
+        "nginx ECDSA certificate configuration",
+        "nginx ssl ciphers TLSv1.3 recommended configuration",
+        "nginx session resumption ssl_session_cache ssl_session_tickets",
+        "nginx OCSP stapling configuration",
+        "Let's Encrypt ECDSA certificate nginx configuration"
+      ],
+      "summary": {
+        "name": "tls",
+        "category": "recommended",
+        "summary": "Enable TLS termination on NGINX listeners (e.g., 9443) and related features (HTTP/2, QUIC) to deliver secure, high‑performance traffic leveraging modern ciphers and hardware acceleration.",
+        "guidance": "Enable TLS on the target port (listen 9443 ssl) and use the http2 directive (the http2 listen parameter is deprecated). For HTTP/3, add QUIC on the same port (listen 9443 quic; requires UDP and NGINX 1.25+). Restrict protocols to TLSv1.2 and TLSv1.3, and set ssl_protocols at the default server because the protocol list is applied during the SNI handshake. Prefer modern AEAD ciphers (AES-GCM and CHACHA20-POLY1305); with AES-NI/AVX2, AES-GCM is typically fastest. Use ECDSA certs (with RSA fallback if needed) and strong curves. Enable session resumption (ssl_session_cache shared; ssl_session_timeout) and ticket key rotation for lower handshake CPU and latency. Enable OCSP stapling to reduce client validation cost. If proxying to HTTPS upstreams, enable SNI and reuse (proxy_ssl_server_name on; proxy_ssl_session_reuse on), verify upstream certificates (proxy_ssl_verify on) and provide a trusted CA bundle (proxy_ssl_trusted_certificate). For hardware or HSM keys, load ssl_certificate_key via OpenSSL engine/provider (e.g., pkcs11) if applicable. Open firewall for TCP 9443 and, if using QUIC, UDP 9443. Benchmark with representative traffic to tune keepalive and buffer settings for HTTP/2/3.",
+        "risks": [
+          "Misplaced ssl_protocols (not set on the default server) can lead to unintended protocol negotiation due to SNI timing.",
+          "Overly strict protocol/cipher choices can break legacy clients; overly broad choices weaken security and performance.",
+          "Disabling session reuse/tickets or failing to size the session cache increases CPU load and tail latency under bursts.",
+          "HTTP/2 and QUIC add new code paths; older stacks or middleboxes may cause resets or fallback to HTTP/1.1.",
+          "QUIC requires UDP reachability and may be blocked or rate-limited by some networks, impacting availability.",
+          "Incorrect upstream TLS verification (proxy_ssl_verify off or wrong CA) risks MITM; enabling verify without proper CA breaks origin fetches.",
+          "HSM/provider integration misconfiguration (engine/provider/PKCS#11) can cause handshake failures or performance regressions.",
+          "Running TLS on a nonstandard port (9443) requires client and load balancer alignment; otherwise connections may fail."
+        ],
+        "confidence": "medium"
+      }
+    },
+    "ecdsaCertificate": {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "plan_entry": {
+        "name": "ecdsaCertificate",
+        "proposed": 1,
+        "reason": "ECDSA offers smaller keys and faster handshakes than RSA, lowering CPU cost and improving TLS performance under load."
+      },
+      "queries": [
+        "nginx ECDSA certificate configuration",
+        "nginx OCSP stapling configuration",
+        "Let's Encrypt ECDSA certificate nginx configuration"
+      ],
+      "summary": {
+        "name": "ecdsaCertificate",
+        "category": "recommended",
+        "summary": "Serve an ECDSA TLS certificate in NGINX (optionally alongside RSA) to reduce handshake CPU cost and certificate size, improving throughput and latency under load and slightly lowering energy use.",
+        "guidance": "Use an ECDSA certificate (prefer P-256/prime256v1; P-384 only if required) and keep the existing RSA cert for compatibility. In the server block, provide both certificate/key pairs with multiple ssl_certificate and ssl_certificate_key directives; NGINX will select ECDSA when the client supports it and fall back to RSA otherwise. Ensure the EC chain (intermediates) matches the ECDSA leaf. For key exchange performance, prefer ssl_ecdh_curve X25519:prime256v1 (if supported). Include ECDHE-ECDSA suites for TLS 1.2; TLS 1.3 defaults are fine. Enable OCSP stapling and session resumption (tickets and cache) to further cut CPU on repeat connections. Monitor handshake rate, CPU usage, and handshake failures to validate gains and catch client-compatibility issues.",
+        "risks": [
+          "Legacy clients that lack ECDSA support will fail handshakes if an RSA fallback is not configured.",
+          "Using only P-384 or uncommon curves can reduce compatibility and may be slower than P-256.",
+          "Incorrect or mixed (RSA vs EC) intermediate chains can break certificate validation and cause outages.",
+          "Overly strict cipher configuration that excludes either RSA or ECDSA may block subsets of clients.",
+          "Some HSMs/accelerators or compliance profiles may not support or allow ECDSA.",
+          "Poor randomness or nonce reuse during ECDSA operations can compromise keys."
+        ],
+        "confidence": "low"
+      }
+    }
+  }
+}

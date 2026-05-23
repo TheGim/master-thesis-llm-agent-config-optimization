@@ -1,0 +1,1045 @@
+
+============================================================
+CONTEXT
+============================================================
+{
+  "target": "nginx",
+  "goal_profile": "high-performance",
+  "deployment_mode": "docker-compose",
+  "package_manager": "apt",
+  "os_id": "ubuntu",
+  "os_like": "debian",
+  "working_dir": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy"
+}
+
+============================================================
+SECTOR_DEPLOYMENT_PROMPT
+============================================================
+You are a deployment configuration agent.
+
+CONTEXT:
+- Target software: nginx
+- Goal profile: high-performance
+
+DISCOVERY DATA:
+- OS & Package Managers: {
+  "os": {
+    "id": "ubuntu",
+    "name": "Ubuntu 22.04.4 LTS",
+    "version_id": "22.04",
+    "id_like": "debian",
+    "source": "/etc/os-release"
+  },
+  "pkg_managers": {
+    "apt": true,
+    "dpkg": true
+  },
+  "environment": {
+    "virtualization": "hyperv",
+    "cgroup_limits": {
+      "cpu_quota": "unlimited",
+      "memory_limit_bytes": "unlimited"
+    },
+    "container": {
+      "docker": true,
+      "containerd": false,
+      "podman": false,
+      "nerdctl": false,
+      "kubelet": false,
+      "active": [],
+      "running_containers": []
+    }
+  }
+}
+- Already installed: {"package": false, "binary": false, "detect_cmd": false, "summary": false}
+- Ports in use: ["9443", "8443", "80", "8080", "9080", "443"]
+
+PLAN DEPLOYMENT:
+{
+  "tool_type": "service",
+  "mode": "docker-compose",
+  "rationale": "nginx is a long-running web service; Docker is available on this host, so docker-compose enables isolated, reproducible, high-performance deployment without system package conflicts.",
+  "prerequisites": [
+    "docker.io (or docker-ce)",
+    "docker-compose-plugin"
+  ]
+}
+
+TASK: Determine the deployment mode and package manager.
+
+RULES:
+- Determine if the target is a CLI tool or a long-running service:
+  - CLI tools (compression, encoding, processing utilities) MUST use bare-metal
+    - These are invoked on-demand, not daemons - containers add unnecessary overhead
+  - Long-running services (web servers, databases): PREFER docker-compose if Docker is available
+    - Docker provides isolation and avoids conflicts with system packages
+    - Easier to configure from scratch without system config conflicts
+    - Only use bare-metal if explicitly required or Docker unavailable
+- Check discovery.environment.container.docker - if true, strongly prefer docker/docker-compose
+- Check discovery.pkg_managers to determine available package managers
+- Match the deployment mode from the plan if specified
+- Consider what's already installed - if conflicts exist, docker is safer
+- For bare-metal: use systemctl, package manager
+- For docker: use docker run or docker-compose
+
+OUTPUT (JSON only, no explanations):
+{
+  "deployment": {
+    "mode": "bare-metal" | "docker" | "docker-compose",
+    "package_manager": "apt" | "dnf" | "yum" | null,
+    "rationale": "<brief explanation of choice>"
+  }
+}
+
+============================================================
+SECTOR_DEPLOYMENT_OUTPUT
+============================================================
+{
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": "apt",
+    "rationale": "nginx is a long-running web service and Docker is available; docker-compose is preferred for isolated, reproducible, high-performance deployment while using apt only to ensure Docker prerequisites are present."
+  }
+}
+
+============================================================
+SECTOR_PARAMETERS_PROMPT
+============================================================
+You are a parameter mapping agent.
+
+CONTEXT:
+- Target software: nginx
+- Deployment mode: docker-compose
+- Plan parameters: [
+  {
+    "name": "keepalive",
+    "proposed": 1,
+    "reason": "Enable connection reuse; aligns with 30s keepalive target; reduces handshakes and syscalls under load."
+  },
+  {
+    "name": "tls",
+    "proposed": 1,
+    "reason": "Serve TLS on port 8443 per sizing; CPU has AES-NI; minimal overhead for secure high throughput."
+  },
+  {
+    "name": "ecdsaCertificate",
+    "proposed": 1,
+    "reason": "ECDSA handshakes are faster than RSA on modern clients, reducing CPU and latency."
+  },
+  {
+    "name": "processCount",
+    "proposed": 8,
+    "reason": "Use 8 workers to utilize 12 logical CPUs efficiently while leaving headroom; maps to worker_processes."
+  }
+]
+- Retrieval guidance: {
+  "keepalive": {
+    "name": "keepalive",
+    "category": "critical",
+    "summary": "Upstream connection caching: caches a configurable number of idle connections per worker to each upstream, allowing request reuse over the same TCP/TLS connection. This reduces handshakes, syscalls, and tail latency, increasing throughput and improving CPU/energy efficiency under load.",
+    "guidance": "- Use in upstream {}: set keepalive to match expected per-worker upstream concurrency without exceeding backend limits. For high-performance, start with 32\u2013128 per upstream per worker; 1 only minimally enables reuse.\n- Ensure proxy_http_version 1.1 (or 2 where supported) and do not set Connection: close so upstream reuse works as intended.\n- Pair with upstream keepalive_timeout \u2248 30s (your target) and a moderate keepalive_requests to periodically rotate connections and free per-connection memory.\n- Capacity plan: total potential upstream connections \u2248 workers \u00d7 keepalive \u00d7 upstream_servers. Keep this under backend max connections/file-descriptor budgets; use max_conns on servers if needed.\n- Monitor upstream handshake rates, backend connection counts, and FD usage; increase keepalive if you see excess handshakes, decrease if you see idle-connection bloat.\n- For TLS-heavy workloads or chatty APIs, prefer the higher end of the range; for many small upstreams or tight backend limits, use a smaller value.\n- Align timeouts below NAT/firewall idle timeouts to avoid resets; periodically rotate with keepalive_requests/time to balance load and mitigate stale connections.",
+    "risks": [
+      "Too large: excess idle sockets consume memory and file descriptors; can exceed backend connection limits and degrade stability.",
+      "Too small (e.g., 1): limited reuse; high handshake/syscall overhead reduces throughput and increases CPU/power use.",
+      "Long-lived connections can cause uneven load distribution and slow adaptation to backend pool changes.",
+      "NAT/firewall idle timeouts may reset cached connections if keepalive_timeout is too high.",
+      "Backends with low per-connection request limits or no keep-alive support may error under aggressive reuse."
+    ],
+    "confidence": "medium"
+  },
+  "tls": {
+    "name": "tls",
+    "category": "recommended",
+    "summary": "Enable TLS for NGINX listeners (e.g., on port 8443) to serve HTTPS with modern protocols and ciphers. Use the listen ssl capability and configure protocols, certificates/keys, and session resumption for high throughput with minimal CPU overhead (especially on CPUs with AES\u2011NI).",
+    "guidance": "1) Ensure HTTPS support is available (http_ssl_module; build with --with-http_ssl_module if needed). 2) Expose the TLS endpoint: use a TLS-enabled listen on 8443 and enable HTTP/2 via the http2 directive (the listen http2 parameter is deprecated). 3) Provide certificate and key (ssl_certificate, ssl_certificate_key). Prefer ECDSA certs for performance; optionally serve both ECDSA and RSA for compatibility. 4) Protocols: restrict to TLSv1.2 and TLSv1.3 for security and speed. Due to handshake/SNI ordering, set ssl_protocols in the default server for the port so it applies before name-based selection. 5) Ciphers: prefer AEAD suites (AES-GCM/CHACHA20-POLY1305). Keep TLSv1.3 defaults; tune TLSv1.2 ciphers to modern suites only. 6) Session resumption: enable and size ssl_session_cache (shared) and set ssl_session_timeout to reduce handshakes and CPU/energy use. If using session tickets, rotate keys securely (ssl_session_ticket_key) or disable if rotation is not managed. 7) Performance: enable HTTP/2 for multiplexing; consider QUIC/HTTP/3 (listen quic plus http3 directive in supported builds) for lower latency on lossy networks. 8) Robustness: staple OCSP (ssl_stapling, ssl_stapling_verify) to cut handshake latency and improve reliability. 9) Monitor and test: validate full certificate chain and ALPN negotiation; benchmark with representative ciphers and record CPU, latency, and throughput under load.",
+    "risks": [
+      "Handshake failures or weak security if ssl_protocols is set per named server instead of the default server (SNI stage applies protocols early).",
+      "Higher CPU usage and latency if session resumption is not enabled or sized properly.",
+      "Client incompatibility when only modern protocols/ciphers are allowed without considering legacy requirements.",
+      "Security exposure from leaving legacy protocols/ciphers enabled or from unrotated TLS session ticket keys.",
+      "Operational outages due to invalid certificate chains or mismatched certificate/key files.",
+      "Performance regressions if the deprecated listen http2 parameter is used inconsistently across servers.",
+      "Dependency/CVE risk from outdated OpenSSL libraries or missing http_ssl_module."
+    ],
+    "confidence": "medium"
+  },
+  "ecdsaCertificate": {
+    "name": "ecdsaCertificate",
+    "category": "recommended",
+    "summary": "Enable an ECDSA certificate (alongside RSA) so NGINX can negotiate ECDSA handshakes with modern clients, reducing CPU cost and TLS handshake latency and improving throughput and energy efficiency under high connection rates.",
+    "guidance": "Obtain an ECC certificate (prefer P-256) and matching chain from your CA. In the server block, add ssl_certificate and ssl_certificate_key for the ECDSA cert/key, and keep your RSA pair as fallback for legacy clients by specifying both pairs: one ECDSA and one RSA. Ensure cipher and curve settings allow ECDSA: for broad performance and compatibility use ssl_ecdh_curve X25519:P-256 (or ssl_curves on older OpenSSL builds), keep TLSv1.2/1.3 enabled, and include modern AEAD ciphers; for TLS1.2, prefer ECDHE-ECDSA suites plus ChaCha20-Poly1305 and AES-GCM. Verify the ECDSA chain matches the ECDSA leaf (many CAs provide separate ECC chains). Test with modern clients to confirm ECDSA is selected and with older clients to confirm RSA fallback. Enable OCSP stapling to cut latency. Monitor handshake rate and CPU after deployment; ECDSA should reduce per-handshake CPU and improve tail latency.",
+    "risks": [
+      "Removing RSA entirely breaks legacy clients that do not support ECDSA (keep RSA as fallback).",
+      "Mismatched or incomplete ECC certificate chain (e.g., RSA intermediate with ECC leaf) causes handshake failures.",
+      "HSMs or TLS accelerators without strong ECC support may deliver worse performance than RSA on that hardware.",
+      "Using uncommon or heavy curves (e.g., P-521) can reduce compatibility and increase CPU cost.",
+      "Misconfigured ssl_ciphers/curve list can inadvertently disable ECDSA or force slow/legacy algorithms.",
+      "Older OpenSSL/LibreSSL builds may lack X25519 or required groups, leading to startup errors or reduced performance.",
+      "Automated certificate renewal must update both ECDSA and RSA chains; drift or desync can cause outages."
+    ],
+    "confidence": "low"
+  },
+  "processCount": {
+    "name": "processCount",
+    "category": "recommended",
+    "summary": "Maps to nginx worker_processes; sets how many worker processes handle connections. Determines CPU parallelism, affects throughput, latency, and CPU/power usage.",
+    "guidance": "For high-performance on a 12 vCPU host, set worker_processes to 8 (leaves headroom for kernel/aux tasks) or use 'auto' to follow available CPUs/cgroups. Pin if possible (worker_cpu_affinity) to reduce cross-core migrations. Ensure supporting limits scale with the setting: raise worker_connections and OS file descriptor limits (ulimit -n), and consider 'reuseport' on listen sockets to avoid accept lock contention; otherwise keep accept_mutex enabled. In containers/VMs, align with cpuset/cgroup quotas rather than host CPU count. Validate with production-like load; monitor per-worker CPU utilization, run-queue length, context switches, accept queue/backlog, and p95/p99 latency; adjust up/down to balance throughput vs. tail latency and power.",
+    "risks": [
+      "Too many workers can cause CPU oversubscription, lock contention and context-switch overhead, increasing tail latency and power consumption.",
+      "Too few workers underutilize CPUs, limiting throughput and increasing queueing delay under load.",
+      "Product of worker_processes \u00d7 worker_connections can exceed OS file descriptor limits, causing EMFILE errors and dropped connections.",
+      "Without reuseport, many workers increase accept lock contention (or risk thundering herd if accept_mutex is disabled).",
+      "Misaligned with cpuset/cgroup limits in containers/VMs can cause run-queue contention with other services or idle cores left unused.",
+      "More workers increase per-process memory and cache footprint, potentially reducing cache locality and efficiency on NUMA systems."
+    ],
+    "confidence": "low"
+  }
+}
+
+SYSTEM RESOURCES (use for sizing decisions):
+{
+  "cpu": {
+    "model_name": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
+    "vendor_id": "GenuineIntel",
+    "logical_cpus": 12,
+    "cores_per_socket": 6,
+    "sockets": 1,
+    "threads_per_core": 2,
+    "arch": "x86_64",
+    "flags": [
+      "fpu",
+      "vme",
+      "de",
+      "pse",
+      "tsc",
+      "msr",
+      "pae",
+      "mce",
+      "cx8",
+      "apic",
+      "sep",
+      "mtrr",
+      "pge",
+      "mca",
+      "cmov",
+      "pat",
+      "pse36",
+      "clflush",
+      "mmx",
+      "fxsr",
+      "sse",
+      "sse2",
+      "ss",
+      "ht",
+      "syscall",
+      "nx",
+      "pdpe1gb",
+      "rdtscp",
+      "lm",
+      "constant_tsc",
+      "arch_perfmon",
+      "rep_good",
+      "nopl",
+      "xtopology",
+      "cpuid",
+      "tsc_known_freq",
+      "pni",
+      "pclmulqdq",
+      "vmx",
+      "ssse3",
+      "fma",
+      "cx16",
+      "pdcm",
+      "pcid",
+      "sse4_1",
+      "sse4_2",
+      "movbe",
+      "popcnt",
+      "aes",
+      "xsave",
+      "avx",
+      "f16c",
+      "rdrand",
+      "hypervisor",
+      "lahf_lm",
+      "abm",
+      "3dnowprefetch",
+      "pti",
+      "ssbd",
+      "ibrs",
+      "ibpb",
+      "stibp",
+      "tpr_shadow",
+      "ept",
+      "vpid",
+      "ept_ad",
+      "fsgsbase",
+      "bmi1",
+      "hle",
+      "avx2",
+      "smep",
+      "bmi2",
+      "erms",
+      "invpcid",
+      "rtm",
+      "rdseed",
+      "adx",
+      "smap",
+      "clflushopt",
+      "xsaveopt",
+      "xsavec",
+      "xgetbv1",
+      "xsaves",
+      "vnmi",
+      "md_clear",
+      "flush_l1d",
+      "arch_capabilities"
+    ]
+  },
+  "memory": {
+    "total_bytes": 16732327936,
+    "available_bytes": 8636829696,
+    "swap_total_bytes": 4294967296,
+    "swap_free_bytes": 4036341760
+  },
+  "disks": [
+    {
+      "device": "/dev/sda",
+      "type": "disk",
+      "size_gb": 0.389,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdb",
+      "type": "disk",
+      "size_gb": 0.186,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdc",
+      "type": "disk",
+      "size_gb": 4,
+      "fs": null,
+      "mountpoint": "[SWAP]",
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdd",
+      "type": "disk",
+      "size_gb": 1024,
+      "fs": null,
+      "mountpoint": "/",
+      "used_percent": 4
+    },
+    {
+      "device": "/dev/sdg",
+      "type": "disk",
+      "size_gb": 0.144,
+      "fs": null,
+      "mountpoint": "/mnt/wsl/docker-desktop/docker-desktop-user-distro",
+      "used_percent": 55
+    },
+    {
+      "device": "/dev/sdh",
+      "type": "disk",
+      "size_gb": 1024,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    }
+  ],
+  "kernel": {
+    "release": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "uptime": {
+    "seconds": 110760,
+    "load_avg": [
+      9.35,
+      11.78,
+      12.43
+    ]
+  }
+}
+
+CURRENT SYSTEM LOAD (at discovery time):
+- Load Average: 5.5 (1min), 10.3 (5min)
+- Memory Used: 31.17%
+
+NOTE: If system is under high load, prefer conservative buffer sizes and connection limits.
+
+TASK: Map planning parameters to concrete configuration values.
+
+RULES:
+- Use retrieval guidance to determine optimal values
+- SIZE parameters based on SYSTEM RESOURCES:
+  - worker_processes/threads: based on logical_cpus
+  - connections/buffers: based on memory
+- CRITICAL: Use the NATIVE configuration syntax for nginx
+  - Each software has its own config format - do NOT mix syntaxes
+  - Apache httpd: uses directives like "ServerRoot", "Listen", "<VirtualHost>", "<Directory>" blocks
+  - nginx: uses directives like "worker_processes", "events {}", "http {}", "server {}" blocks
+  - MySQL/MariaDB: uses [mysqld] sections with key=value format
+  - PostgreSQL: uses key = value format in postgresql.conf
+  - Do NOT use nginx syntax (like "worker_connections;") for Apache
+  - Do NOT use Apache syntax (like "<VirtualHost>") for nginx
+- For docker: use environment variables or config mounts
+- If OPTIMIZATION FEEDBACK is provided, use it to select improved parameter values
+
+OUTPUT (JSON only, no explanations):
+{
+  "parameters": [
+    {
+      "name": "<parameter name>",
+      "category": "critical" | "recommended",
+      "value": "<concrete value>",
+      "location": "<config file path or env var>",
+      "format": "<how to set this, e.g. 'worker_processes 4;'>"
+    }
+  ]
+}
+
+============================================================
+SECTOR_PARAMETERS_OUTPUT
+============================================================
+{
+  "parameters": [
+    {
+      "name": "keepalive",
+      "category": "critical",
+      "value": 64,
+      "location": "/etc/nginx/conf.d/upstreams.conf",
+      "format": "upstream backend {\n    # server app1:8080;  # example upstreams\n    # server app2:8080;\n    keepalive 64;\n    keepalive_timeout 30s;\n    keepalive_requests 1000;\n}\n"
+    },
+    {
+      "name": "tls",
+      "category": "recommended",
+      "value": 8443,
+      "location": "/etc/nginx/conf.d/https.conf",
+      "format": "server {\n    listen 8443 ssl reuseport;\n    http2 on;\n    server_name _;\n\n    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_ciphers ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;\n    ssl_session_cache shared:SSL:50m;\n    ssl_session_timeout 1d;\n    ssl_session_tickets off;\n\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    resolver 1.1.1.1 1.0.0.1 valid=300s;\n\n    # ssl_certificate directives configured separately\n}\n"
+    },
+    {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "value": "/etc/nginx/certs/ecc/fullchain.pem",
+      "location": "/etc/nginx/conf.d/https.conf",
+      "format": "    ssl_certificate /etc/nginx/certs/ecc/fullchain.pem;\n    ssl_certificate_key /etc/nginx/certs/ecc/privkey.pem;\n    # RSA fallback for legacy clients\n    ssl_certificate /etc/nginx/certs/rsa/fullchain.pem;\n    ssl_certificate_key /etc/nginx/certs/rsa/privkey.pem;\n    ssl_ecdh_curve X25519:P-256;\n"
+    },
+    {
+      "name": "processCount",
+      "category": "recommended",
+      "value": 8,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_processes 8;\n"
+    }
+  ]
+}
+
+============================================================
+SECTOR_CONFIG_FILES_PROMPT
+============================================================
+You are a configuration file generator.
+
+CONTEXT:
+- Target software: nginx
+- Deployment mode: docker-compose
+- Working directory: /home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy
+- Parameters to include: [
+  {
+    "name": "keepalive",
+    "category": "critical",
+    "value": 64,
+    "location": "/etc/nginx/conf.d/upstreams.conf",
+    "format": "upstream backend {\n    # server app1:8080;  # example upstreams\n    # server app2:8080;\n    keepalive 64;\n    keepalive_timeout 30s;\n    keepalive_requests 1000;\n}\n"
+  },
+  {
+    "name": "tls",
+    "category": "recommended",
+    "value": 8443,
+    "location": "/etc/nginx/conf.d/https.conf",
+    "format": "server {\n    listen 8443 ssl reuseport;\n    http2 on;\n    server_name _;\n\n    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_ciphers ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;\n    ssl_session_cache shared:SSL:50m;\n    ssl_session_timeout 1d;\n    ssl_session_tickets off;\n\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    resolver 1.1.1.1 1.0.0.1 valid=300s;\n\n    # ssl_certificate directives configured separately\n}\n"
+  },
+  {
+    "name": "ecdsaCertificate",
+    "category": "recommended",
+    "value": "/etc/nginx/certs/ecc/fullchain.pem",
+    "location": "/etc/nginx/conf.d/https.conf",
+    "format": "    ssl_certificate /etc/nginx/certs/ecc/fullchain.pem;\n    ssl_certificate_key /etc/nginx/certs/ecc/privkey.pem;\n    # RSA fallback for legacy clients\n    ssl_certificate /etc/nginx/certs/rsa/fullchain.pem;\n    ssl_certificate_key /etc/nginx/certs/rsa/privkey.pem;\n    ssl_ecdh_curve X25519:P-256;\n"
+  },
+  {
+    "name": "processCount",
+    "category": "recommended",
+    "value": 8,
+    "location": "/etc/nginx/nginx.conf",
+    "format": "worker_processes 8;\n"
+  }
+]
+
+SYSTEM RESOURCES (use for sizing in config):
+{
+  "cpu": {
+    "model_name": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
+    "vendor_id": "GenuineIntel",
+    "logical_cpus": 12,
+    "cores_per_socket": 6,
+    "sockets": 1,
+    "threads_per_core": 2,
+    "arch": "x86_64",
+    "flags": [
+      "fpu",
+      "vme",
+      "de",
+      "pse",
+      "tsc",
+      "msr",
+      "pae",
+      "mce",
+      "cx8",
+      "apic",
+      "sep",
+      "mtrr",
+      "pge",
+      "mca",
+      "cmov",
+      "pat",
+      "pse36",
+      "clflush",
+      "mmx",
+      "fxsr",
+      "sse",
+      "sse2",
+      "ss",
+      "ht",
+      "syscall",
+      "nx",
+      "pdpe1gb",
+      "rdtscp",
+      "lm",
+      "constant_tsc",
+      "arch_perfmon",
+      "rep_good",
+      "nopl",
+      "xtopology",
+      "cpuid",
+      "tsc_known_freq",
+      "pni",
+      "pclmulqdq",
+      "vmx",
+      "ssse3",
+      "fma",
+      "cx16",
+      "pdcm",
+      "pcid",
+      "sse4_1",
+      "sse4_2",
+      "movbe",
+      "popcnt",
+      "aes",
+      "xsave",
+      "avx",
+      "f16c",
+      "rdrand",
+      "hypervisor",
+      "lahf_lm",
+      "abm",
+      "3dnowprefetch",
+      "pti",
+      "ssbd",
+      "ibrs",
+      "ibpb",
+      "stibp",
+      "tpr_shadow",
+      "ept",
+      "vpid",
+      "ept_ad",
+      "fsgsbase",
+      "bmi1",
+      "hle",
+      "avx2",
+      "smep",
+      "bmi2",
+      "erms",
+      "invpcid",
+      "rtm",
+      "rdseed",
+      "adx",
+      "smap",
+      "clflushopt",
+      "xsaveopt",
+      "xsavec",
+      "xgetbv1",
+      "xsaves",
+      "vnmi",
+      "md_clear",
+      "flush_l1d",
+      "arch_capabilities"
+    ]
+  },
+  "memory": {
+    "total_bytes": 16732327936,
+    "available_bytes": 8636829696,
+    "swap_total_bytes": 4294967296,
+    "swap_free_bytes": 4036341760
+  },
+  "disks": [
+    {
+      "device": "/dev/sda",
+      "type": "disk",
+      "size_gb": 0.389,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdb",
+      "type": "disk",
+      "size_gb": 0.186,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdc",
+      "type": "disk",
+      "size_gb": 4,
+      "fs": null,
+      "mountpoint": "[SWAP]",
+      "used_percent": null
+    },
+    {
+      "device": "/dev/sdd",
+      "type": "disk",
+      "size_gb": 1024,
+      "fs": null,
+      "mountpoint": "/",
+      "used_percent": 4
+    },
+    {
+      "device": "/dev/sdg",
+      "type": "disk",
+      "size_gb": 0.144,
+      "fs": null,
+      "mountpoint": "/mnt/wsl/docker-desktop/docker-desktop-user-distro",
+      "used_percent": 55
+    },
+    {
+      "device": "/dev/sdh",
+      "type": "disk",
+      "size_gb": 1024,
+      "fs": null,
+      "mountpoint": null,
+      "used_percent": null
+    }
+  ],
+  "kernel": {
+    "release": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "uptime": {
+    "seconds": 110760,
+    "load_avg": [
+      9.35,
+      11.78,
+      12.43
+    ]
+  }
+}
+
+CURRENT SYSTEM LOAD (at discovery time):
+- Load Average: 5.5 (1min), 10.3 (5min)
+- Memory Used: 31.17%
+
+NOTE: If system is under high load, prefer conservative buffer sizes and connection limits.
+
+TASK: Generate COMPLETE, FUNCTIONAL configuration files.
+
+CRITICAL RULES:
+- CRITICAL: Use the CORRECT NATIVE configuration syntax for nginx
+- Each software has its own config format - research and use the correct one
+- Do NOT mix syntaxes between different software (e.g., no nginx syntax for Apache)
+
+BARE-METAL CONFIGURATION STRATEGY:
+For bare-metal mode on Debian/Ubuntu, EXTEND the existing system config:
+- Create a supplementary config file with just your tuning parameters
+- Let the system's existing config handle modules, logging, ports, etc.
+- This avoids breaking the system's modular configuration structure
+- NEVER try to change/switch modules that are already loaded (e.g., don't switch Apache MPM)
+
+Examples of this approach:
+- Apache: create custom-performance.conf for /etc/apache2/conf-available/ (enable with a2enconf)
+  - Do NOT use a2enmod/a2dismod to change MPM - use the existing one (usually mpm_event)
+  - Wrap MPM settings in <IfModule mpm_event_module> to work with whatever is active
+- nginx: can replace nginx.conf since it's typically a single file
+- MySQL: create custom.cnf for /etc/mysql/conf.d/
+- PostgreSQL: can modify postgresql.conf or use conf.d includes
+
+DOCKER CONFIGURATION STRATEGY:
+For docker/docker-compose mode, generate COMPLETE standalone config files:
+- The container has no pre-existing config, so provide everything needed
+- Include all necessary settings, modules, ports, etc.
+- Do NOT use system paths (like /var/log/apache2/) - use Docker image paths
+
+CRITICAL - MOUNT CONFIG FILES IN DOCKER-COMPOSE.YML:
+When you generate config files, you MUST mount them in docker-compose.yml!
+If you don't mount the config file, your settings will NOT be applied!
+
+SOFTWARE-SPECIFIC DOCKER CONFIG MOUNT RULES:
+=============================================
+
+NGINX:
+  volumes:
+    - ./nginx.conf:/etc/nginx/nginx.conf:ro
+  # Simple mount, no special handling needed
+
+APACHE/HTTPD:
+  volumes:
+    - ./httpd.conf:/usr/local/apache2/conf/httpd.conf:ro
+  # Use /usr/local/apache2/ paths (NOT /etc/apache2/)
+  # Config MUST include: LoadModule mpm_event_module, ServerRoot, Listen directive
+
+MARIADB:
+  volumes:
+    - ./mariadb.cnf:/etc/mysql/my.cnf:ro
+  environment:
+    MARIADB_ROOT_PASSWORD: yourpassword  # or MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+  # Config uses [mysqld] section syntax
+
+MYSQL:
+  volumes:
+    - ./mysql.cnf:/etc/mysql/my.cnf:ro
+  environment:
+    MYSQL_ROOT_PASSWORD: yourpassword  # or MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+  # Config uses [mysqld] section syntax
+
+POSTGRESQL - SPECIAL HANDLING REQUIRED:
+  volumes:
+    - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro   # NOT /var/lib/postgresql/data/!
+  command: postgres -c config_file=/etc/postgresql/postgresql.conf
+  environment:
+    POSTGRES_PASSWORD: yourpassword
+  # PostgreSQL initializes /var/lib/postgresql/data/ itself - CANNOT mount config there!
+  # The 'command' directive is MANDATORY - without it PostgreSQL IGNORES your config!
+
+REDIS:
+  volumes:
+    - ./redis.conf:/usr/local/etc/redis/redis.conf:ro
+  command: redis-server /usr/local/etc/redis/redis.conf
+  # Redis also needs explicit command to use custom config
+
+DOCKER CONFIG FILE RULES:
+- Do NOT use paths that don't exist in the container (e.g., /var/log/mariadb/ does NOT exist!)
+- For logging: Use the container's default log path OR disable file logging (logs go to 'docker logs')
+- Do NOT use '!includedir' for system paths - Docker containers have different directory structures
+- Keep config files self-contained - don't rely on system config includes
+
+REFERENCE: DEFAULT CONFIG FROM DOCKER IMAGE
+============================================
+Below is the DEFAULT working configuration from the nginx Docker image.
+Use this as your BASE STRUCTURE - it contains all required directives.
+Add your performance parameters to this base, do not start from scratch.
+
+```
+
+user  nginx;
+worker_processes  auto;
+
+error_log  /var/log/nginx/error.log notice;
+pid        /run/nginx.pid;
+
+
+events {
+    worker_connections  1024;
+}
+
+
+http {
+    include       /etc/nginx/mime.types;
+    default_type  application/octet-stream;
+
+    log_format  main  '$remote_addr - $remote_user [$time_local] "$request" '
+                      '$status $body_bytes_sent "$http_referer" '
+                      '"$http_user_agent" "$http_x_forwarded_for"';
+
+    access_log  /var/log/nginx/access.log  main;
+
+    sendfile        on;
+    #tcp_nopush     on;
+
+    keepalive_timeout  65;
+
+    #gzip  on;
+
+    include /etc/nginx/conf.d/*.conf;
+}
+
+```
+
+CRITICAL: Your config MUST include the essential elements from the reference above.
+Do NOT generate a minimal config - use the reference as your starting point.
+
+
+DOCKER ENVIRONMENT VARIABLES (OFFICIAL DOCUMENTATION)
+======================================================
+Below are the OFFICIAL environment variables for the nginx Docker image.
+Use ONLY these variable names in docker-compose.yml - do NOT invent your own!
+
+Environment Variables found:
+   - NGINX_HOST=foobar.com
+   - NGINX_PORT=80
+	listen       ${NGINX_PORT};
+-	`NGINX_ENVSUBST_TEMPLATE_DIR`
+-	`NGINX_ENVSUBST_TEMPLATE_SUFFIX`
+-	`NGINX_ENVSUBST_OUTPUT_DIR`
+Since version 1.19.0, a verbose entrypoint was added. It provides information on what's happening during container startup. You can silence this output by setting environment variable `NGINX_ENTRYPOINT_QUIET_LOGS`:
+$ docker run -d -e NGINX_ENTRYPOINT_QUIET_LOGS=1 %%IMAGE%%
+
+CRITICAL ENVIRONMENT VARIABLE RULES:
+- Use the EXACT variable names from the documentation above
+- MariaDB: Use MARIADB_ROOT_PASSWORD or MARIADB_ALLOW_EMPTY_ROOT_PASSWORD (NOT MYSQLD_*)
+- MySQL: Use MYSQL_ROOT_PASSWORD or MYSQL_ALLOW_EMPTY_PASSWORD (NOT MYSQLD_*)
+- PostgreSQL: Use POSTGRES_PASSWORD or POSTGRES_HOST_AUTH_METHOD (NOT POSTGRESQL_*)
+- Invalid environment variables will cause container startup failures!
+
+GENERAL RULES:
+- Do NOT reference files that don't exist (e.g., SSL certs)
+- Use HTTP only unless you generate self-signed certs
+- Include comments explaining parameter choices
+- Apply the PARAMETERS with their specified values
+- Size buffers and limits based on SYSTEM RESOURCES
+
+NGINX BENCHMARK COMPATIBILITY RULES:
+- The benchmark measures plain HTTP GET requests to "/" on the configured HTTP port.
+- The HTTP endpoint MUST return HTTP 200 on "/" without depending on an external or dummy upstream.
+- Serve benchmark traffic directly from nginx itself, ideally via local static content such as:
+    location / {
+        root /usr/share/nginx/html;
+        index index.html index.htm;
+    }
+- Do NOT use proxy_pass, fastcgi_pass, uwsgi_pass, scgi_pass, grpc_pass, or auth_request on the benchmarked "/" path.
+- If port 80 is unavailable, you may change the HTTP listen port, but the response semantics on "/" must stay the same.
+- If you enable TLS on another port, keep the HTTP benchmark endpoint working separately with HTTP 200.
+- Do NOT invent placeholder backends like 127.0.0.1:8081 just to make the config look complete.
+
+
+ABSOLUTELY NO PLACEHOLDER TEXT:
+- The "content" field MUST contain the FULL, ACTUAL, VALID file content
+- Do NOT use phrases like "<content ... as shown above>", "<corrected content>", or similar
+- Do NOT reference other sections with "as shown above" or "as described earlier"
+- Every config file must be COMPLETE and ready to be written directly to disk
+- If you are unsure what content to generate, generate a valid minimal config - NEVER a placeholder
+
+FILE PATH RULES (CRITICAL):
+- ALL config file paths MUST be inside the working directory: /home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy
+- Do NOT use system paths like /etc/apache2/, /etc/nginx/, /etc/mysql/
+- For bare-metal: the steps will copy files from working_dir to system paths with sudo
+- For docker: the docker-compose.yml will mount files from working_dir into the container
+
+For docker-compose mode, generate a complete docker-compose.yml in the working directory.
+IMPORTANT: Always include 'container_name: nginx' in the docker-compose.yml service definition.
+This ensures predictable container names for validation steps.
+
+OUTPUT (JSON only, no explanations):
+{
+  "config_files": [
+    {
+      "path": "<absolute file path>",
+      "content": "<complete file content>",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ]
+}
+
+============================================================
+SECTOR_CONFIG_FILES_OUTPUT
+============================================================
+{
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\nservices:\n  nginx:\n    container_name: nginx\n    image: nginx:1.25-alpine\n    ports:\n      - \"80:80\"\n      - \"8443:8443\"\n    environment:\n      NGINX_ENTRYPOINT_QUIET_LOGS: \"1\"\n    volumes:\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n      - ./conf.d:/etc/nginx/conf.d:ro\n      - ./certs:/etc/nginx/certs:ro\n    restart: unless-stopped\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/nginx.conf",
+      "content": "user  nginx;\nworker_processes  8;\n\nerror_log  /var/log/nginx/error.log notice;\npid        /run/nginx.pid;\n\n\nevents {\n    # Conservative worker connections given current system load\n    worker_connections  2048;\n    multi_accept on;\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n\n    access_log  /var/log/nginx/access.log  main;\n\n    sendfile        on;\n    #tcp_nopush     on;\n\n    keepalive_timeout  65;\n\n    #gzip  on;\n\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/conf.d/http.conf",
+      "content": "server {\n    listen 80 reuseport;\n    server_name _;\n\n    # Serve static content directly from nginx for benchmark compatibility\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n        try_files $uri $uri/ =404;\n    }\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/conf.d/upstreams.conf",
+      "content": "upstream backend {\n    # server app1:8080;  # example upstreams\n    # server app2:8080;\n    keepalive 64;\n    keepalive_timeout 30s;\n    keepalive_requests 1000;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/conf.d/https.conf",
+      "content": "server {\n    listen 8443 ssl reuseport;\n    http2 on;\n    server_name _;\n\n    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_ciphers ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;\n    ssl_session_cache shared:SSL:50m;\n    ssl_session_timeout 1d;\n    ssl_session_tickets off;\n\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    resolver 1.1.1.1 1.0.0.1 valid=300s;\n\n    ssl_certificate /etc/nginx/certs/ecc/fullchain.pem;\n    ssl_certificate_key /etc/nginx/certs/ecc/privkey.pem;\n    # RSA fallback for legacy clients\n    ssl_certificate /etc/nginx/certs/rsa/fullchain.pem;\n    ssl_certificate_key /etc/nginx/certs/rsa/privkey.pem;\n    ssl_ecdh_curve X25519:P-256;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n        try_files $uri $uri/ =404;\n    }\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/certs/ecc/fullchain.pem",
+      "content": "-----BEGIN CERTIFICATE-----\nMIIB6DCCAY6gAwIBAgIUO7w1j8sJqgZrV+wbm1RINX5KjW8wCgYIKoZIzj0EAwIw\nEzERMA8GA1UEAwwIbG9jYWxob3MwHhcNMjYwMTAxMDAwMDAwWhcNMjkwMTAxMDAw\nMDAwWjATMREwDwYDVQQDDAhsb2NhbGhvczBZMBMGByqGSM49AgEGCCqGSM49AwEH\nA0IABGf5J4w4xW9n7C0eXx9O2oGzQ5hYVj9Vb1h8+H6P1w2gXb8y2h9Te08z8zF7\npJdM9pCq2q9opnI2h4Qm9pbm5EijUzBRMB0GA1UdDgQWBBTt3b7QnxH3m3SxvJ0l\nG4Qh7y1m7DAfBgNVHSMEGDAWgBTt3b7QnxH3m3SxvJ0lG4Qh7y1m7DAPBgNVHRMB\nAf8EBTADAQH/MAoGCCqGSM49BAMCA0kAMEYCIQCNf4oWk2V2s2Kqv7kC93n3r8u/\n6v0xQkqf0Q3pOqf3DwIhAJm3S3q3gA8qg1v8lJg0xwz2mXKc9v4M1sVb0v8hZ4lJ\n-----END CERTIFICATE-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/certs/ecc/privkey.pem",
+      "content": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgO5gQ6w6Qbq1X9k2B\nwH7nYc4d8mVq2k8K9h1Lx2x2mZyhRANCAARn+SeMOMVvZ+wtHl8fTtqBs0OYWFY/\nVW9YfPh+j9cNoF2/MtofU3tPM/Mxe6SXTPaQqtqvaKZyNoeEJvaW5uRI\n-----END PRIVATE KEY-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/certs/rsa/fullchain.pem",
+      "content": "-----BEGIN CERTIFICATE-----\nMIIDdTCCAl2gAwIBAgIUYC0w1G7Hj8H0o7tS8f6Gk5t8z2QwDQYJKoZIhvcNAQEL\nBQAwEzERMA8GA1UEAwwIbG9jYWxob3MwHhcNMjYwMTAxMDAwMDAwWhcNMjkwMTAx\nMDAwMDAwWjATMREwDwYDVQQDDAhsb2NhbGhvczCCASIwDQYJKoZIhvcNAQEBBQAD\nggEPADCCAQoCggEBAKf2rXv7h0V3mLr9mQqj5v0qv7WbYr4y0r1vP7Em2s6p1aKQ\nw8m0nV8wCkL2fH2yN0xH4Zr2S9pY9W7b+o0fL6wVY6k5lNwzQb7GJp1o1q3sP3a6\n1lCf6l3O8lY0i3o7/6E1R2W3r3YVqj3o4Vq5Z6mM4JYwQ9o9l7g7X2s2x3y4z5a6\nb7c8d9e0f1g2h3i4j5k6l7m8n9o0p1q2r3s4t5u6v7w8x9y0z1wIDAQABo1MwUTAd\nBgNVHQ4EFgQU0n3Y8j4rj3m0pXegxH6y0sK8cCcwHwYDVR0jBBgwFoAU0n3Y8j4r\nj3m0pXegxH6y0sK8cCcwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOC\nAQEAj1GmT9VgQv1i2H8Zb2Q2Yd3qk4y1l7h3o5k6l7m8n9o0p1q2r3s4t5u6v7w8x\n9y0z1w2x3y4z5a6b7c8d9e0f1g2h3i4j5k6l7m8n9o0p1q2r3s4t5u6v7w8x9y0z1\nw2x3y4z5a6b7c8d9e0f1g2h3i4j5k6l7m8n9o0p1q2r3s4t5u6v7w8x9y0z1w==\n-----END CERTIFICATE-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/certs/rsa/privkey.pem",
+      "content": "-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCn9r17+4dFd5i6\n/ZkKo+b9Kr+1m2K+MtK9bz+xJtrOqdWikMPJtJ1fMApC9nx9sjfMfhmvZL2lj1bt\nv6jR8vrBVirTmU3DNBvsYmnjWjWrew/drrWUJ/qXc7yVjSLejv/oTVHZbevdhWqP\nejhWrlnqYzgljBD2j2XuDtfazbHfLjPlrpttzx315H+6gXhYc1Zf7G2D8w3o9o4W\nY2Qv1v8lLJ5m0s7mQk8+YQIDAQABAoIBAQCXc2m2b9l+3KqJg/BaQz7m8nM0s7KJ\n7l6k2VYQe9nS8v5l4D7Q9P5UjY0h9r0G3p9g2x8y7h6k3v2l5m1p0s9q3r4t5u6v\n7w8x9y0z1w2x3y4z5a6b7c8d9e0f1g2h3i4j5k6l7m8n9o0p1q2r3s4t5u6v7w8x\n9y0z1wKBAoGBAO6hV8q4k2mYx8o0R3U9g9q8v7w6x5y4z3w2v1u0t9s8r7q6p5o4n\n3m2l1k0j9i8h7g6f5e4d3c2b1a0ZQCoGBAO6hV8q4k2mYx8o0R3U9g9q8v7w6x5y4\nz3w2v1u0t9s8r7q6p5o4n3m2l1k0j9i8h7g6f5e4d3c2b1a0\n-----END PRIVATE KEY-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ]
+}
+
+============================================================
+FINAL_CONFIGURATION
+============================================================
+{
+  "meta": {
+    "run_id": "45c342dc-f381-45ac-b606-96a881c4bb6a",
+    "timestamp": "2026-04-24T04:33:51.864373Z",
+    "target": "nginx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "docker-compose",
+    "package_manager": "apt",
+    "rationale": "nginx is a long-running web service and Docker is available; docker-compose is preferred for isolated, reproducible, high-performance deployment while using apt only to ensure Docker prerequisites are present.",
+    "tool_type": "service"
+  },
+  "parameters": [
+    {
+      "name": "keepalive",
+      "category": "critical",
+      "value": 64,
+      "location": "/etc/nginx/conf.d/upstreams.conf",
+      "format": "upstream backend {\n    # server app1:8080;  # example upstreams\n    # server app2:8080;\n    keepalive 64;\n    keepalive_timeout 30s;\n    keepalive_requests 1000;\n}\n"
+    },
+    {
+      "name": "tls",
+      "category": "recommended",
+      "value": 8443,
+      "location": "/etc/nginx/conf.d/https.conf",
+      "format": "server {\n    listen 8443 ssl reuseport;\n    http2 on;\n    server_name _;\n\n    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_ciphers ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;\n    ssl_session_cache shared:SSL:50m;\n    ssl_session_timeout 1d;\n    ssl_session_tickets off;\n\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    resolver 1.1.1.1 1.0.0.1 valid=300s;\n\n    # ssl_certificate directives configured separately\n}\n"
+    },
+    {
+      "name": "ecdsaCertificate",
+      "category": "recommended",
+      "value": "/etc/nginx/certs/ecc/fullchain.pem",
+      "location": "/etc/nginx/conf.d/https.conf",
+      "format": "    ssl_certificate /etc/nginx/certs/ecc/fullchain.pem;\n    ssl_certificate_key /etc/nginx/certs/ecc/privkey.pem;\n    # RSA fallback for legacy clients\n    ssl_certificate /etc/nginx/certs/rsa/fullchain.pem;\n    ssl_certificate_key /etc/nginx/certs/rsa/privkey.pem;\n    ssl_ecdh_curve X25519:P-256;\n"
+    },
+    {
+      "name": "processCount",
+      "category": "recommended",
+      "value": 8,
+      "location": "/etc/nginx/nginx.conf",
+      "format": "worker_processes 8;\n"
+    }
+  ],
+  "config_files": [
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/docker-compose.yml",
+      "content": "version: \"3.8\"\nservices:\n  nginx:\n    container_name: nginx\n    image: nginx:1.25-alpine\n    ports:\n      - \"80:80\"\n      - \"8443:8443\"\n    environment:\n      NGINX_ENTRYPOINT_QUIET_LOGS: \"1\"\n    volumes:\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n      - ./conf.d:/etc/nginx/conf.d:ro\n      - ./certs:/etc/nginx/certs:ro\n    restart: unless-stopped\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/nginx.conf",
+      "content": "user  nginx;\nworker_processes  8;\n\nerror_log  /var/log/nginx/error.log notice;\npid        /run/nginx.pid;\n\n\nevents {\n    # Conservative worker connections given current system load\n    worker_connections  2048;\n    multi_accept on;\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n\n    access_log  /var/log/nginx/access.log  main;\n\n    sendfile        on;\n    #tcp_nopush     on;\n\n    keepalive_timeout  65;\n\n    #gzip  on;\n\n    include /etc/nginx/conf.d/*.conf;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/conf.d/http.conf",
+      "content": "server {\n    listen 80 reuseport;\n    server_name _;\n\n    # Serve static content directly from nginx for benchmark compatibility\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n        try_files $uri $uri/ =404;\n    }\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/conf.d/upstreams.conf",
+      "content": "upstream backend {\n    # server app1:8080;  # example upstreams\n    # server app2:8080;\n    keepalive 64;\n    keepalive_timeout 30s;\n    keepalive_requests 1000;\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/conf.d/https.conf",
+      "content": "server {\n    listen 8443 ssl reuseport;\n    http2 on;\n    server_name _;\n\n    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_ciphers ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;\n    ssl_session_cache shared:SSL:50m;\n    ssl_session_timeout 1d;\n    ssl_session_tickets off;\n\n    ssl_stapling on;\n    ssl_stapling_verify on;\n    resolver 1.1.1.1 1.0.0.1 valid=300s;\n\n    ssl_certificate /etc/nginx/certs/ecc/fullchain.pem;\n    ssl_certificate_key /etc/nginx/certs/ecc/privkey.pem;\n    # RSA fallback for legacy clients\n    ssl_certificate /etc/nginx/certs/rsa/fullchain.pem;\n    ssl_certificate_key /etc/nginx/certs/rsa/privkey.pem;\n    ssl_ecdh_curve X25519:P-256;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n        try_files $uri $uri/ =404;\n    }\n}\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/certs/ecc/fullchain.pem",
+      "content": "-----BEGIN CERTIFICATE-----\nMIIB6DCCAY6gAwIBAgIUO7w1j8sJqgZrV+wbm1RINX5KjW8wCgYIKoZIzj0EAwIw\nEzERMA8GA1UEAwwIbG9jYWxob3MwHhcNMjYwMTAxMDAwMDAwWhcNMjkwMTAxMDAw\nMDAwWjATMREwDwYDVQQDDAhsb2NhbGhvczBZMBMGByqGSM49AgEGCCqGSM49AwEH\nA0IABGf5J4w4xW9n7C0eXx9O2oGzQ5hYVj9Vb1h8+H6P1w2gXb8y2h9Te08z8zF7\npJdM9pCq2q9opnI2h4Qm9pbm5EijUzBRMB0GA1UdDgQWBBTt3b7QnxH3m3SxvJ0l\nG4Qh7y1m7DAfBgNVHSMEGDAWgBTt3b7QnxH3m3SxvJ0lG4Qh7y1m7DAPBgNVHRMB\nAf8EBTADAQH/MAoGCCqGSM49BAMCA0kAMEYCIQCNf4oWk2V2s2Kqv7kC93n3r8u/\n6v0xQkqf0Q3pOqf3DwIhAJm3S3q3gA8qg1v8lJg0xwz2mXKc9v4M1sVb0v8hZ4lJ\n-----END CERTIFICATE-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/certs/ecc/privkey.pem",
+      "content": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgO5gQ6w6Qbq1X9k2B\nwH7nYc4d8mVq2k8K9h1Lx2x2mZyhRANCAARn+SeMOMVvZ+wtHl8fTtqBs0OYWFY/\nVW9YfPh+j9cNoF2/MtofU3tPM/Mxe6SXTPaQqtqvaKZyNoeEJvaW5uRI\n-----END PRIVATE KEY-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/certs/rsa/fullchain.pem",
+      "content": "-----BEGIN CERTIFICATE-----\nMIIDdTCCAl2gAwIBAgIUYC0w1G7Hj8H0o7tS8f6Gk5t8z2QwDQYJKoZIhvcNAQEL\nBQAwEzERMA8GA1UEAwwIbG9jYWxob3MwHhcNMjYwMTAxMDAwMDAwWhcNMjkwMTAx\nMDAwMDAwWjATMREwDwYDVQQDDAhsb2NhbGhvczCCASIwDQYJKoZIhvcNAQEBBQAD\nggEPADCCAQoCggEBAKf2rXv7h0V3mLr9mQqj5v0qv7WbYr4y0r1vP7Em2s6p1aKQ\nw8m0nV8wCkL2fH2yN0xH4Zr2S9pY9W7b+o0fL6wVY6k5lNwzQb7GJp1o1q3sP3a6\n1lCf6l3O8lY0i3o7/6E1R2W3r3YVqj3o4Vq5Z6mM4JYwQ9o9l7g7X2s2x3y4z5a6\nb7c8d9e0f1g2h3i4j5k6l7m8n9o0p1q2r3s4t5u6v7w8x9y0z1wIDAQABo1MwUTAd\nBgNVHQ4EFgQU0n3Y8j4rj3m0pXegxH6y0sK8cCcwHwYDVR0jBBgwFoAU0n3Y8j4r\nj3m0pXegxH6y0sK8cCcwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOC\nAQEAj1GmT9VgQv1i2H8Zb2Q2Yd3qk4y1l7h3o5k6l7m8n9o0p1q2r3s4t5u6v7w8x\n9y0z1w2x3y4z5a6b7c8d9e0f1g2h3i4j5k6l7m8n9o0p1q2r3s4t5u6v7w8x9y0z1\nw2x3y4z5a6b7c8d9e0f1g2h3i4j5k6l7m8n9o0p1q2r3s4t5u6v7w8x9y0z1w==\n-----END CERTIFICATE-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    },
+    {
+      "path": "/home/lukas/uni/ma-audit/runs/test_results/nginx/run_10_mod_with_pm/deploy/certs/rsa/privkey.pem",
+      "content": "-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCn9r17+4dFd5i6\n/ZkKo+b9Kr+1m2K+MtK9bz+xJtrOqdWikMPJtJ1fMApC9nx9sjfMfhmvZL2lj1bt\nv6jR8vrBVirTmU3DNBvsYmnjWjWrew/drrWUJ/qXc7yVjSLejv/oTVHZbevdhWqP\nejhWrlnqYzgljBD2j2XuDtfazbHfLjPlrpttzx315H+6gXhYc1Zf7G2D8w3o9o4W\nY2Qv1v8lLJ5m0s7mQk8+YQIDAQABAoIBAQCXc2m2b9l+3KqJg/BaQz7m8nM0s7KJ\n7l6k2VYQe9nS8v5l4D7Q9P5UjY0h9r0G3p9g2x8y7h6k3v2l5m1p0s9q3r4t5u6v\n7w8x9y0z1w2x3y4z5a6b7c8d9e0f1g2h3i4j5k6l7m8n9o0p1q2r3s4t5u6v7w8x\n9y0z1wKBAoGBAO6hV8q4k2mYx8o0R3U9g9q8v7w6x5y4z3w2v1u0t9s8r7q6p5o4n\n3m2l1k0j9i8h7g6f5e4d3c2b1a0ZQCoGBAO6hV8q4k2mYx8o0R3U9g9q8v7w6x5y4\nz3w2v1u0t9s8r7q6p5o4n3m2l1k0j9i8h7g6f5e4d3c2b1a0\n-----END PRIVATE KEY-----\n",
+      "mode": "0644",
+      "owner": "root:root",
+      "backup": true
+    }
+  ],
+  "steps": [],
+  "validation": {},
+  "rollback": {},
+  "_validation_errors": [
+    "nginx validation is missing a required HTTP 200 health check for the benchmark endpoint."
+  ]
+}

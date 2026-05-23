@@ -1,0 +1,476 @@
+{
+  "meta": {
+    "target": "postgresql",
+    "goal_profile": "high-performance",
+    "os": "ubuntu",
+    "version_hint": "22.04",
+    "timestamp": "2026-04-19T17:53:32.192840Z",
+    "source_run_id": "4c7d2a15-1c51-45e6-9e7b-2d9b5f3f26e8"
+  },
+  "queries": [
+    {
+      "q": "site:postgresql.org/docs/16 runtime-config-resource.html shared_buffers work_mem effective_cache_size",
+      "tags": [
+        "postgresql",
+        "tuning",
+        "memory"
+      ],
+      "must_have": [
+        "shared_buffers",
+        "work_mem",
+        "effective_cache_size"
+      ],
+      "nice_to_have": [
+        "maintenance_work_mem",
+        "huge_pages"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/runtime-config-wal.html max_wal_size min_wal_size wal_buffers checkpoint_timeout checkpoint_completion_target wal_compression",
+      "tags": [
+        "postgresql",
+        "wal",
+        "tuning"
+      ],
+      "must_have": [
+        "max_wal_size",
+        "min_wal_size",
+        "wal_buffers",
+        "checkpoint_timeout",
+        "checkpoint_completion_target"
+      ],
+      "nice_to_have": [
+        "wal_compression",
+        "lz4"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/runtime-config-resource.html max_worker_processes max_parallel_workers max_parallel_workers_per_gather max_parallel_maintenance_workers",
+      "tags": [
+        "postgresql",
+        "parallelism",
+        "tuning"
+      ],
+      "must_have": [
+        "max_worker_processes",
+        "max_parallel_workers"
+      ],
+      "nice_to_have": [
+        "max_parallel_workers_per_gather",
+        "max_parallel_maintenance_workers"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/parallel-query.html parallel workers settings",
+      "tags": [
+        "postgresql",
+        "parallelism"
+      ],
+      "must_have": [
+        "parallel",
+        "workers"
+      ],
+      "nice_to_have": [
+        "gather",
+        "plans"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/runtime-config-query.html effective_io_concurrency random_page_cost seq_page_cost",
+      "tags": [
+        "postgresql",
+        "planner",
+        "io"
+      ],
+      "must_have": [
+        "effective_io_concurrency",
+        "random_page_cost"
+      ],
+      "nice_to_have": [
+        "seq_page_cost"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/routine-vacuuming.html autovacuum parameters autovacuum_vacuum_scale_factor autovacuum_max_workers",
+      "tags": [
+        "postgresql",
+        "maintenance",
+        "autovacuum"
+      ],
+      "must_have": [
+        "autovacuum",
+        "autovacuum_max_workers",
+        "autovacuum_vacuum_scale_factor"
+      ],
+      "nice_to_have": [
+        "autovacuum_naptime",
+        "autovacuum_vacuum_cost_limit"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/runtime-config-connection.html tcp_keepalives_idle tcp_keepalives_interval tcp_keepalives_count",
+      "tags": [
+        "postgresql",
+        "networking"
+      ],
+      "must_have": [
+        "tcp_keepalives_idle",
+        "tcp_keepalives_interval",
+        "tcp_keepalives_count"
+      ],
+      "nice_to_have": []
+    },
+    {
+      "q": "site:postgresql.org/docs/16/pgstatstatements.html pg_stat_statements shared_preload_libraries",
+      "tags": [
+        "postgresql",
+        "extensions",
+        "observability"
+      ],
+      "must_have": [
+        "pg_stat_statements",
+        "shared_preload_libraries"
+      ],
+      "nice_to_have": [
+        "track",
+        "normalization"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/runtime-config-logging.html logging_collector log_min_duration_statement log_checkpoints log_directory",
+      "tags": [
+        "postgresql",
+        "logging"
+      ],
+      "must_have": [
+        "logging_collector",
+        "log_min_duration_statement",
+        "log_checkpoints"
+      ],
+      "nice_to_have": [
+        "log_directory",
+        "log_rotation"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/jit.html jit settings jit_above_cost jit_inline_above_cost",
+      "tags": [
+        "postgresql",
+        "jit",
+        "tuning"
+      ],
+      "must_have": [
+        "jit",
+        "jit_above_cost"
+      ],
+      "nice_to_have": [
+        "jit_inline_above_cost",
+        "just-in-time"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/runtime-config-connection.html listen_addresses port max_connections",
+      "tags": [
+        "postgresql",
+        "networking",
+        "config"
+      ],
+      "must_have": [
+        "listen_addresses",
+        "max_connections"
+      ],
+      "nice_to_have": [
+        "port"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/auth-pg-hba-conf.html pg_hba.conf client authentication examples",
+      "tags": [
+        "postgresql",
+        "security",
+        "networking"
+      ],
+      "must_have": [
+        "pg_hba.conf"
+      ],
+      "nice_to_have": [
+        "hostssl",
+        "cidr"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/ssl-tcp.html ssl server configuration certificate key",
+      "tags": [
+        "postgresql",
+        "security",
+        "tls"
+      ],
+      "must_have": [
+        "ssl",
+        "certificate"
+      ],
+      "nice_to_have": [
+        "ssl_cert_file",
+        "ssl_key_file"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/continuous-archiving.html archive_mode archive_command wal archiving",
+      "tags": [
+        "postgresql",
+        "backup",
+        "wal"
+      ],
+      "must_have": [
+        "archive_mode",
+        "archive_command"
+      ],
+      "nice_to_have": [
+        "restore_command",
+        "archive_cleanup_command"
+      ]
+    },
+    {
+      "q": "site:docs.kernel.org admin-guide/sysctl/vm.html vm.swappiness vm.dirty_ratio vm.dirty_background_ratio",
+      "tags": [
+        "linux",
+        "sysctl",
+        "memory",
+        "io"
+      ],
+      "must_have": [
+        "vm.swappiness",
+        "vm.dirty_ratio",
+        "vm.dirty_background_ratio"
+      ],
+      "nice_to_have": [
+        "writeback",
+        "dirty_bytes"
+      ]
+    },
+    {
+      "q": "site:man7.org/linux/man-pages man7 tcp.7 tcp_max_syn_backlog",
+      "tags": [
+        "linux",
+        "sysctl",
+        "networking"
+      ],
+      "must_have": [
+        "tcp_max_syn_backlog"
+      ],
+      "nice_to_have": [
+        "SYN",
+        "backlog"
+      ]
+    },
+    {
+      "q": "site:man7.org/linux/man-pages man7 socket.7 SOMAXCONN listen backlog",
+      "tags": [
+        "linux",
+        "sysctl",
+        "networking"
+      ],
+      "must_have": [
+        "SOMAXCONN"
+      ],
+      "nice_to_have": [
+        "listen",
+        "backlog"
+      ]
+    },
+    {
+      "q": "site:man7.org/linux/man-pages man5 sysctl.d.5 configuration files",
+      "tags": [
+        "linux",
+        "sysctl",
+        "configuration"
+      ],
+      "must_have": [
+        "sysctl.d"
+      ],
+      "nice_to_have": [
+        "/etc/sysctl.d/",
+        "persistent"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose file reference shm_size ulimits sysctls healthcheck",
+      "tags": [
+        "docker",
+        "compose",
+        "configuration"
+      ],
+      "must_have": [
+        "shm_size",
+        "ulimits",
+        "sysctls"
+      ],
+      "nice_to_have": [
+        "healthcheck",
+        "restart"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com engine reference run --shm-size /dev/shm",
+      "tags": [
+        "docker",
+        "runtime",
+        "memory"
+      ],
+      "must_have": [
+        "--shm-size",
+        "/dev/shm"
+      ],
+      "nice_to_have": [
+        "shared memory",
+        "container"
+      ]
+    },
+    {
+      "q": "site:docs.docker.com compose cpuset-cpus mem_limit resources",
+      "tags": [
+        "docker",
+        "compose",
+        "resources"
+      ],
+      "must_have": [
+        "cpuset-cpus",
+        "mem_limit"
+      ],
+      "nice_to_have": [
+        "deploy",
+        "resources",
+        "limits"
+      ]
+    },
+    {
+      "q": "site:learn.microsoft.com WSL filesystem performance /mnt/c recommendations",
+      "tags": [
+        "wsl2",
+        "filesystem",
+        "performance"
+      ],
+      "must_have": [
+        "WSL",
+        "/mnt/c"
+      ],
+      "nice_to_have": [
+        "performance",
+        "I/O"
+      ]
+    },
+    {
+      "q": "site:man7.org/linux/man-pages man5 xfs.5 mount options inode64 logbufs logbsize discard noatime nodiratime",
+      "tags": [
+        "linux",
+        "filesystem",
+        "xfs"
+      ],
+      "must_have": [
+        "inode64",
+        "logbufs",
+        "logbsize"
+      ],
+      "nice_to_have": [
+        "noatime",
+        "nodiratime",
+        "discard"
+      ]
+    },
+    {
+      "q": "site:pgbackrest.org user guide configuration backup restore PostgreSQL",
+      "tags": [
+        "backup",
+        "pgbackrest"
+      ],
+      "must_have": [
+        "pgBackRest",
+        "User Guide"
+      ],
+      "nice_to_have": [
+        "backup",
+        "restore",
+        "WAL"
+      ]
+    },
+    {
+      "q": "site:wal-g.readthedocs.io PostgreSQL S3 setup wal-g configuration",
+      "tags": [
+        "backup",
+        "wal-g"
+      ],
+      "must_have": [
+        "PostgreSQL",
+        "S3"
+      ],
+      "nice_to_have": [
+        "WALG_S3_PREFIX",
+        "archive_command"
+      ]
+    },
+    {
+      "q": "site:pgbouncer.github.io pgbouncer documentation configuration pooling",
+      "tags": [
+        "pgbouncer",
+        "connection-pooling",
+        "performance"
+      ],
+      "must_have": [
+        "PgBouncer",
+        "configuration"
+      ],
+      "nice_to_have": [
+        "pool_mode",
+        "max_client_conn"
+      ]
+    },
+    {
+      "q": "site:github.com prometheus-community/postgres_exporter README /metrics 9187",
+      "tags": [
+        "monitoring",
+        "prometheus",
+        "postgres_exporter"
+      ],
+      "must_have": [
+        "postgres_exporter",
+        "/metrics"
+      ],
+      "nice_to_have": [
+        "9187",
+        "Prometheus"
+      ]
+    },
+    {
+      "q": "site:wiki.postgresql.org Tuning Your PostgreSQL Server shared_buffers work_mem effective_cache_size",
+      "tags": [
+        "postgresql",
+        "tuning",
+        "best-practices"
+      ],
+      "must_have": [
+        "Tuning",
+        "shared_buffers"
+      ],
+      "nice_to_have": [
+        "work_mem",
+        "effective_cache_size"
+      ]
+    },
+    {
+      "q": "site:postgresql.org/docs/16/installation.html lz4 support wal_compression build options",
+      "tags": [
+        "postgresql",
+        "build",
+        "compression"
+      ],
+      "must_have": [
+        "lz4",
+        "wal_compression"
+      ],
+      "nice_to_have": [
+        "--with-lz4",
+        "configure"
+      ]
+    }
+  ]
+}

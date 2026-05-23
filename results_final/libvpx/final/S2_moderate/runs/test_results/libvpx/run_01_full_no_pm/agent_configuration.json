@@ -1,0 +1,118 @@
+{
+  "meta": {
+    "run_id": "84482a1d-001d-4660-9991-d2ca01e9172b",
+    "timestamp": "2026-04-21T02:25:16.620148Z",
+    "target": "libvpx",
+    "goal_profile": "high-performance",
+    "mode": "initial"
+  },
+  "deployment": {
+    "mode": "bare-metal",
+    "package_manager": "apt",
+    "rationale": "libvpx is a CLI encoder/decoder (vpxenc/vpxdec); CLI tools must use bare-metal for performance. Ubuntu 22.04 provides apt.",
+    "tool_type": "cli"
+  },
+  "parameters": [
+    {
+      "name": "--codec",
+      "category": "critical",
+      "value": "vp9",
+      "location": "command-line",
+      "format": "--codec vp9"
+    },
+    {
+      "name": "--threads",
+      "category": "critical",
+      "value": 8,
+      "location": "command-line",
+      "format": "--threads 12"
+    },
+    {
+      "name": "--cpu-used",
+      "category": "critical",
+      "value": 8,
+      "location": "command-line",
+      "format": "--cpu-used 8"
+    },
+    {
+      "name": "--row-mt",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--row-mt 1"
+    },
+    {
+      "name": "--tile-columns",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--tile-columns 3"
+    },
+    {
+      "name": "--tile-rows",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--tile-rows 1"
+    },
+    {
+      "name": "--lag-in-frames",
+      "category": "recommended",
+      "value": 0,
+      "location": "command-line",
+      "format": "--lag-in-frames 0"
+    },
+    {
+      "name": "--auto-alt-ref",
+      "category": "recommended",
+      "value": 1,
+      "location": "command-line",
+      "format": "--auto-alt-ref 0"
+    }
+  ],
+  "config_files": [],
+  "steps": [],
+  "validation": {
+    "checks": [
+      {
+        "name": "vpxenc is available",
+        "command": "command -v vpxenc >/dev/null 2>&1"
+      },
+      {
+        "name": "vpxdec is available",
+        "command": "command -v vpxdec >/dev/null 2>&1"
+      },
+      {
+        "name": "vpxenc help works",
+        "command": "vpxenc --help >/dev/null 2>&1"
+      },
+      {
+        "name": "vpxdec help works",
+        "command": "vpxdec --help >/dev/null 2>&1"
+      },
+      {
+        "name": "Create tiny 16x16 Y4M (1 frame)",
+        "command": "printf '%s\\n%s\\n' 'YUV4MPEG2 W16 H16 F30:1 Ip A0:0 C420jpeg' 'FRAME' > /tmp/test_16x16_1f.y4m && head -c 384 /dev/zero >> /tmp/test_16x16_1f.y4m"
+      },
+      {
+        "name": "Encode Y4M to VP8",
+        "command": "vpxenc --codec=vp8 -o /tmp/test_vpx.ivf /tmp/test_16x16_1f.y4m"
+      },
+      {
+        "name": "Encoded file exists and non-empty",
+        "command": "test -s /tmp/test_vpx.ivf"
+      },
+      {
+        "name": "Decode back to raw YUV",
+        "command": "vpxdec -o /tmp/test_vpx.yuv /tmp/test_vpx.ivf"
+      },
+      {
+        "name": "Decoded file exists and non-empty",
+        "command": "test -s /tmp/test_vpx.yuv"
+      }
+    ]
+  },
+  "rollback": {
+    "steps": []
+  }
+}
